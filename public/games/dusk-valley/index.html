@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Dusk Valley — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0b1512; color: #f4f5f7; font-family: ui-monospace, monospace; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; font-size: 13px; }
+  .pill { background: rgba(11,21,18,0.86); border: 1px solid #1e3a2f; border-radius: 8px; padding: 6px 12px; }
+  .overlay { position: fixed; inset: 0; background: rgba(11,21,18,0.85); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+  .overlay.hidden { display: none; }
+  button { background: #34d399; color: #0b1512; border: none; border-radius: 8px; padding: 10px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="pill">DISTANCE <b id="score" style="color:#34d399">0</b></div>
+    <div class="pill">RINGS <b id="rings" style="color:#d4fb54">0</b></div>
+  </div>
+  <div id="overlay" class="overlay">
+    <h2 id="ovTitle" style="margin:0;color:#34d399;font-size:26px">DUSK VALLEY</h2>
+    <p id="ovSub" style="margin:0;color:#9ca3af;font-size:13px">Hold Space / Mouse / Touch to dive into valleys · Release to soar through wind rings</p>
+    <button id="startBtn">Take Flight</button>
+  </div>
+<script>
+(() => {
+  const c = document.getElementById("c"), ctx = c.getContext("2d");
+  const scoreEl = document.getElementById("score"), ringsEl = document.getElementById("rings");
+  const overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovSub = document.getElementById("ovSub"), startBtn = document.getElementById("startBtn");
+  let W = 800, H = 500;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize(); window.addEventListener("resize", resize);
+
+  let holding = false;
+  window.addEventListener("keydown", e => { if (e.key === " " || e.key === "ArrowDown") { holding = true; if (!running) reset(); } });
+  window.addEventListener("keyup", e => { if (e.key === " " || e.key === "ArrowDown") holding = false; });
+  c.addEventListener("pointerdown", () => { holding = true; });
+  window.addEventListener("pointerup", () => { holding = false; });
+
+  let bird, camX, score, ringCount, gates, running = false;
+  function terrainY(x) {
+    return H * 0.72 + Math.sin(x * 0.0045) * 65 + Math.sin(x * 0.011) * 28;
+  }
+  function spawnGate(x) {
+    gates.push({ x, y: terrainY(x) - 85 - Math.random() * 90, hit: false });
+  }
+  function reset() {
+    bird = { x: 140, y: H * 0.35, vy: 0, vx: 240 };
+    camX = 0; score = 0; ringCount = 0; gates = [];
+    for (let i = 1; i <= 6; i++) spawnGate(i * 340);
+    running = true; overlay.classList.add("hidden");
+  }
+  startBtn.onclick = reset;
+
+  function endGame() {
+    running = false;
+    const total = Math.floor(score + ringCount * 150);
+    try { window.parent.postMessage({ type: "klyqo:score", score: total }, window.location.origin); } catch {}
+    ovTitle.textContent = "TOUCHED DOWN";
+    ovSub.textContent = `Total Score: ${total} (${ringCount} wind rings)`;
+    startBtn.textContent = "Glide Again";
+    overlay.classList.remove("hidden");
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+
+    if (running) {
+      bird.vx = Math.min(440, bird.vx + dt * 4);
+      bird.vy += (holding ? 720 : -110) * dt;
+      bird.vy = Math.max(-280, Math.min(420, bird.vy));
+      bird.y += bird.vy * dt;
+      camX += bird.vx * dt;
+      score += bird.vx * dt * 0.1;
+
+      const worldX = camX + bird.x;
+      const ground = terrainY(worldX);
+      if (bird.y > ground - 10 || bird.y < 14) endGame();
+
+      gates.forEach(g => {
+        if (!g.hit && Math.abs(g.x - worldX) < 26 && Math.abs(g.y - bird.y) < 38) {
+          g.hit = true; ringCount++; bird.vx = Math.min(480, bird.vx + 24);
+        }
+      });
+      if (gates.length && gates[0].x < camX - 60) {
+        gates.shift();
+        spawnGate(gates[gates.length - 1].x + 320 + Math.random() * 100);
+      }
+      scoreEl.textContent = Math.floor(score);
+      ringsEl.textContent = ringCount;
+    }
+
+    ctx.fillStyle = "#0b1512"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "rgba(52,211,153,0.16)"; ctx.beginPath(); ctx.arc(W * 0.8, H * 0.22, 48, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = "#132922";
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let sx = 0; sx <= W; sx += 12) ctx.lineTo(sx, terrainY((camX || 0) + sx));
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+
+    if (gates) {
+      gates.forEach(g => {
+        const sx = g.x - camX;
+        ctx.strokeStyle = g.hit ? "#34d399" : "#d4fb54";
+        ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.ellipse(sx, g.y, 12, 32, 0, 0, Math.PI * 2); ctx.stroke();
+      });
+    }
+    if (bird) {
+      ctx.save();
+      ctx.translate(bird.x, bird.y);
+      ctx.rotate(Math.atan2(bird.vy, bird.vx) * 0.6);
+      ctx.fillStyle = "#f4f5f7";
+      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-12, -8); ctx.lineTo(-8, 0); ctx.lineTo(-12, 8); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

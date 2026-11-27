@@ -1,11 +1,20 @@
-// Lightweight single-instance protection. Use a shared limiter when horizontally scaling.
-const hits = new Map<string, { n: number; until: number }>();
-export function limited(key: string, max = 30, ms = 60_000) {
-  const now = Date.now();
-  if (hits.size > 5000) for (const [k, v] of hits) if (v.until < now) hits.delete(k);
-  const entry = hits.get(key);
-  if (!entry || entry.until < now) { hits.set(key, { n: 1, until: now + ms }); return false; }
-  entry.n += 1;
-  return entry.n > max;
+interface RateEntry {
+  count: number;
+  resetAt: number;
 }
-export function requestKey(req: Request) { return (req.headers.get("x-forwarded-for") || "local").split(",")[0].trim(); }
+
+const buckets = new Map<string, RateEntry>();
+
+export function checkRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const entry = buckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    buckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= maxRequests) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}

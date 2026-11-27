@@ -1,11 +1,19 @@
-import { NextResponse } from "next/server";
-import { getGame, registerPlay } from "@/lib/games";
-import { limited, requestKey } from "@/lib/rate-limit";
-export async function POST(req: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
-  if (limited(`play:${requestKey(req)}`, 20)) return NextResponse.json({ error: "Try again shortly." }, { status: 429 });
-  const game = await getGame(slug);
-  if (!game || game.status !== "live") return NextResponse.json({ error: "Not playable yet." }, { status: 404 });
-  await registerPlay(slug);
-  return NextResponse.json({ ok: true });
+import { NextRequest, NextResponse } from "next/server";
+import { incrementPlays } from "@/lib/store";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  const ip = req.headers.get("x-forwarded-for") ?? "local";
+  if (!checkRateLimit(`play:${ip}:${slug}`, 30, 60_000)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+  const plays = await incrementPlays(slug);
+  if (plays === null) {
+    return NextResponse.json({ error: "Game not found" }, { status: 404 });
+  }
+  return NextResponse.json({ plays });
 }

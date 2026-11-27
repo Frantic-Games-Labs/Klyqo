@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Midnight Drift — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; background: #0e1013; color: #f4f5f7;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden;
+  }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .hud {
+    position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between;
+    pointer-events: none; font-size: 13px;
+  }
+  .pill { background: rgba(22,25,31,0.88); border: 1px solid #2a303c; border-radius: 8px; padding: 6px 12px; }
+  .overlay {
+    position: fixed; inset: 0; background: rgba(14,16,19,0.82);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center;
+  }
+  .overlay.hidden { display: none; }
+  button {
+    background: #ff6b4a; color: #0e1013; border: none; border-radius: 8px;
+    padding: 10px 22px; font: inherit; font-weight: 700; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="pill">SCORE <b id="score" style="color:#ff6b4a">0</b> · DRIFT <b id="mult" style="color:#d4fb54">x1</b></div>
+    <div class="pill">SPEED <b id="spd">0</b> km/h</div>
+  </div>
+  <div id="overlay" class="overlay">
+    <h2 id="ovTitle" style="margin:0;color:#ff6b4a;font-size:26px">MIDNIGHT DRIFT</h2>
+    <p id="ovSub" style="margin:0;color:#9ca3af;font-size:13px">← → / A D to steer · Space / Shift for Nitro Drift · Dodge traffic</p>
+    <button id="startBtn">Hit the Highway</button>
+  </div>
+<script>
+(() => {
+  const c = document.getElementById("c"), ctx = c.getContext("2d");
+  const scoreEl = document.getElementById("score"), multEl = document.getElementById("mult"), spdEl = document.getElementById("spd");
+  const overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovSub = document.getElementById("ovSub"), startBtn = document.getElementById("startBtn");
+
+  let W = 800, H = 500;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize(); window.addEventListener("resize", resize);
+
+  const keys = {};
+  window.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; if (!running && e.key === " ") reset(); });
+  window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+  let pointerX = null;
+  c.addEventListener("pointerdown", e => { pointerX = e.clientX; });
+  c.addEventListener("pointermove", e => { if (pointerX !== null) pointerX = e.clientX; });
+  c.addEventListener("pointerup", () => { pointerX = null; });
+
+  let car, traffic, particles, roadOffset, score, speed, running = false, spawnT = 0;
+
+  function reset() {
+    car = { x: W / 2, y: H - 95, vx: 0, angle: 0 };
+    traffic = []; particles = []; roadOffset = 0; score = 0; speed = 280; spawnT = 0;
+    running = true; overlay.classList.add("hidden");
+  }
+  startBtn.onclick = reset;
+
+  function endGame() {
+    running = false;
+    const finalScore = Math.floor(score);
+    try { window.parent.postMessage({ type: "klyqo:score", score: finalScore }, window.location.origin); } catch {}
+    ovTitle.textContent = "WIPED OUT";
+    ovSub.textContent = `Distance Score: ${finalScore}`;
+    startBtn.textContent = "Run Again";
+    overlay.classList.remove("hidden");
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+
+    const roadW = Math.min(440, W * 0.82);
+    const roadL = (W - roadW) / 2;
+    const roadR = roadL + roadW;
+
+    if (running) {
+      const nitro = keys["shift"] || keys[" "];
+      const targetSpd = nitro ? 540 : 340 + Math.min(200, score * 0.015);
+      speed += (targetSpd - speed) * dt * 3;
+      roadOffset = (roadOffset + speed * dt) % 60;
+
+      let steer = 0;
+      if (keys["arrowleft"] || keys["a"]) steer -= 1;
+      if (keys["arrowright"] || keys["d"]) steer += 1;
+      if (pointerX !== null) steer = Math.max(-1, Math.min(1, (pointerX - car.x) / 70));
+
+      car.vx += steer * 1350 * dt;
+      car.vx *= Math.pow(0.06, dt);
+      car.x += car.vx * dt;
+      car.angle = car.vx * 0.0012;
+
+      if (car.x < roadL + 22) { car.x = roadL + 22; car.vx *= -0.3; }
+      if (car.x > roadR - 22) { car.x = roadR - 22; car.vx *= -0.3; }
+
+      const drifting = Math.abs(car.vx) > 120 || nitro;
+      const mult = nitro ? 3 : Math.abs(car.vx) > 120 ? 2 : 1;
+      score += (speed * 0.05 * mult) * dt;
+      scoreEl.textContent = Math.floor(score);
+      multEl.textContent = `x${mult}`;
+      spdEl.textContent = Math.floor(speed * 0.48);
+
+      if (drifting) {
+        particles.push({ x: car.x - 10, y: car.y + 24, life: 0.35 });
+        particles.push({ x: car.x + 10, y: car.y + 24, life: 0.35 });
+      }
+
+      spawnT -= dt;
+      if (spawnT <= 0) {
+        spawnT = Math.max(0.38, 1.05 - score * 0.00012);
+        const laneW = roadW / 4;
+        const lane = Math.floor(Math.random() * 4);
+        traffic.push({
+          x: roadL + laneW * lane + laneW / 2,
+          y: -60,
+          spd: 140 + Math.random() * 110,
+          color: ["#38bdf8", "#fbbf24", "#94a3b8", "#fb7185"][Math.floor(Math.random() * 4)]
+        });
+      }
+
+      for (let i = traffic.length - 1; i >= 0; i--) {
+        const t = traffic[i];
+        t.y += (speed - t.spd) * dt;
+        if (Math.abs(t.x - car.x) < 28 && Math.abs(t.y - car.y) < 48) { endGame(); break; }
+        if (t.y > H + 80) traffic.splice(i, 1);
+      }
+      for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].y += speed * 0.5 * dt;
+        particles[i].life -= dt;
+        if (particles[i].life <= 0) particles.splice(i, 1);
+      }
+    }
+
+    ctx.fillStyle = "#0b0d10";
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#161920";
+    ctx.fillRect(roadL, 0, roadW, H);
+    ctx.fillStyle = "#ff6b4a";
+    ctx.fillRect(roadL - 4, 0, 4, H);
+    ctx.fillRect(roadR, 0, 4, H);
+
+    ctx.strokeStyle = "#2a303c";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([28, 32]);
+    ctx.lineDashOffset = -roadOffset;
+    for (let l = 1; l < 4; l++) {
+      const lx = roadL + (roadW / 4) * l;
+      ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, H); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    particles.forEach(p => {
+      ctx.fillStyle = `rgba(255,107,74,${p.life * 1.6})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+    });
+
+    traffic.forEach(t => {
+      ctx.fillStyle = t.color;
+      ctx.beginPath(); ctx.roundRect(t.x - 16, t.y - 28, 32, 56, 7); ctx.fill();
+      ctx.fillStyle = "#0e1013";
+      ctx.fillRect(t.x - 11, t.y - 12, 22, 16);
+    });
+
+    if (car) {
+      ctx.save();
+      ctx.translate(car.x, car.y);
+      ctx.rotate(car.angle);
+      ctx.fillStyle = "#ff6b4a";
+      ctx.beginPath(); ctx.roundRect(-17, -30, 34, 60, 8); ctx.fill();
+      ctx.fillStyle = "#111318";
+      ctx.fillRect(-12, -16, 24, 16);
+      ctx.fillStyle = "#fff3c4";
+      ctx.fillRect(-13, -31, 7, 4); ctx.fillRect(6, -31, 7, 4);
+      ctx.restore();
+    }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

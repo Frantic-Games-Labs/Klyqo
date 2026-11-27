@@ -1,19 +1,45 @@
-import { NextResponse } from "next/server";
-import { getGame, submitScore, topScores } from "@/lib/games";
-import { limited, requestKey } from "@/lib/rate-limit";
-export const dynamic = "force-dynamic";
-type Ctx = { params: Promise<{ slug: string }> };
-export async function GET(_req: Request, { params }: Ctx) {
-  return NextResponse.json({ scores: await topScores((await params).slug) });
+import { NextRequest, NextResponse } from "next/server";
+import { getGameBySlug, getTopScores, submitScore } from "@/lib/store";
+import { checkRateLimit } from "@/lib/rate-limit";
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  const scores = await getTopScores(slug, 10);
+  return NextResponse.json({ scores });
 }
-export async function POST(req: Request, { params }: Ctx) {
-  const { slug } = await params;
-  if (limited(`score:${requestKey(req)}`, 15)) return NextResponse.json({ error: "Try again shortly." }, { status: 429 });
-  const body = await req.json().catch(() => null);
-  if (!body || !Number.isInteger(body.score) || body.score < 0 || body.score > 10_000_000) return NextResponse.json({ error: "Invalid score." }, { status: 400 });
-  const game = await getGame(slug);
-  if (!game || game.status !== "live") return NextResponse.json({ error: "Game unavailable." }, { status: 404 });
-  const player = typeof body.player === "string" ? body.player.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 24) || "Player" : "Player";
-  await submitScore(slug, player, body.score);
-  return NextResponse.json({ ok: true, scores: await topScores(slug) });
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ slug: string }> }
+) {
+  const { slug } = await context.params;
+  const ip = req.headers.get("x-forwarded-for") ?? "local";
+  if (!checkRateLimit(`score:${ip}:${slug}`, 20, 60_000)) {
+    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 });
+  }
+
+  const game = await getGameBySlug(slug);
+  if (!game) {
+    return NextResponse.json({ error: "Game not found" }, { status: 404 });
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await req.json()) as Record<string, unknown>;
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  const score = Number(body.score);
+  if (!Number.isFinite(score) || score < 0 || score > 999_999_999) {
+    return NextResponse.json({ error: "Invalid score" }, { status: 400 });
+  }
+
+  const player = typeof body.player === "string" ? body.player : "Player";
+  const created = await submitScore(slug, player, score);
+  const top = await getTopScores(slug, 10);
+  return NextResponse.json({ score: created, scores: top }, { status: 201 });
 }

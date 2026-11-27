@@ -1,1 +1,281 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Snake ’97 — KLYQO</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/games/shared.css"></head><body><a class="direct-brand" href="/">klyqo.</a><main class="game"><div class="game-hud"><div class="hud-stat"><label>SCORE</label><strong id="score">000</strong></div><div class="hud-stat"><label>BEST</label><strong id="best">000</strong></div><button id="pause" class="pause-button" aria-label="Pause game" title="Space to pause">Ⅱ</button></div><div class="board-region" id="region"><div class="board-wrap"><canvas id="board" aria-label="Snake playing field" role="img"></canvas><div class="game-overlay" id="overlay"><p class="overlay-kicker" id="kicker">SNAKE ’97 / THE POCKET CLASSIC</p><h1 id="headline" class="count-number">3</h1><p id="message">Get ready for one more round.</p><button class="game-button hidden" id="action">Play again</button></div></div></div><div class="touch-controls" aria-label="Touch controls"><button data-dir="left" aria-label="Move left">←</button><div class="control-col"><button data-dir="up" aria-label="Move up">↑</button><button data-dir="down" aria-label="Move down">↓</button></div><button data-dir="right" aria-label="Move right">→</button></div><div class="game-tips">ARROWS / WASD TO MOVE &nbsp; · &nbsp; SPACE TO PAUSE &nbsp; · &nbsp; ESC TO LEAVE</div></main><script src="/games/snake/game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Snake ’97 — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0e1013; color: #f4f5f7;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  .hud {
+    width: min(520px, 94vw); display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 12px; margin-bottom: 8px;
+    background: #16191f; border: 1px solid #2a303c; border-radius: 10px; font-size: 13px;
+  }
+  .hud b { color: #d4fb54; font-weight: 700; }
+  .btns { display: flex; gap: 6px; }
+  button {
+    background: #1f242d; color: #f4f5f7; border: 1px solid #2a303c; border-radius: 6px;
+    padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  button:hover { border-color: #d4fb54; color: #d4fb54; }
+  .stage {
+    position: relative; width: min(520px, 94vw); aspect-ratio: 1;
+    background: #121614; border: 2px solid #2a303c; border-radius: 12px; overflow: hidden;
+  }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .overlay {
+    position: absolute; inset: 0; background: rgba(14, 16, 19, 0.84);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 12px; text-align: center; padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0; font-size: 22px; color: #d4fb54; }
+  .overlay p { margin: 0; color: #9ca3af; font-size: 13px; max-width: 280px; line-height: 1.5; }
+  .primary {
+    background: #d4fb54; color: #0e1013; border: none; font-weight: 700;
+    padding: 10px 20px; border-radius: 8px; font-size: 13px;
+  }
+  .primary:hover { background: #e1ff78; color: #0e1013; }
+</style>
+</head>
+<body>
+  <div class="hud">
+    <div>SCORE <b id="score">0</b> &nbsp; BEST <b id="best">0</b> &nbsp; <span id="combo" style="color:#ff6b4a"></span></div>
+    <div class="btns">
+      <button id="modeBtn" title="Toggle Wrap Walls">Walls: Solid</button>
+      <button id="muteBtn">SFX: On</button>
+      <button id="pauseBtn">Pause</button>
+    </div>
+  </div>
+  <div class="stage">
+    <canvas id="c"></canvas>
+    <div id="overlay" class="overlay">
+      <h2 id="ovTitle">SNAKE ’97</h2>
+      <p id="ovSub">Use Arrow Keys / WASD or swipe to steer. Chain pickups quickly for combo points.</p>
+      <button id="startBtn" class="primary">Play Round</button>
+    </div>
+  </div>
+<script>
+(() => {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+  const scoreEl = document.getElementById("score");
+  const bestEl = document.getElementById("best");
+  const comboEl = document.getElementById("combo");
+  const overlay = document.getElementById("overlay");
+  const ovTitle = document.getElementById("ovTitle");
+  const ovSub = document.getElementById("ovSub");
+  const startBtn = document.getElementById("startBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
+  const muteBtn = document.getElementById("muteBtn");
+  const modeBtn = document.getElementById("modeBtn");
+
+  const GRID = 20;
+  let size = 480;
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    size = Math.floor(rect.width);
+    canvas.width = size * dpr;
+    canvas.height = size * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener("resize", resize);
+
+  let muted = false;
+  let wrapWalls = false;
+  let audioCtx = null;
+  function beep(freq, dur, type = "square", gainVal = 0.05) {
+    if (muted) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = type;
+      o.frequency.value = freq;
+      g.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + dur);
+    } catch {}
+  }
+
+  let best = Number(localStorage.getItem("klyqo:snake:best") || 0);
+  bestEl.textContent = best;
+
+  let snake, dir, queue, food, score, combo, lastEatTime, running, paused, tickMs, lastStep;
+
+  function spawnFood() {
+    while (true) {
+      const fx = Math.floor(Math.random() * GRID);
+      const fy = Math.floor(Math.random() * GRID);
+      if (!snake.some(s => s.x === fx && s.y === fy)) {
+        food = { x: fx, y: fy };
+        return;
+      }
+    }
+  }
+
+  function reset() {
+    snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+    dir = { x: 1, y: 0 };
+    queue = [];
+    score = 0;
+    combo = 1;
+    lastEatTime = 0;
+    tickMs = 115;
+    paused = false;
+    running = true;
+    lastStep = performance.now();
+    spawnFood();
+    scoreEl.textContent = "0";
+    comboEl.textContent = "";
+    pauseBtn.textContent = "Pause";
+    overlay.classList.add("hidden");
+  }
+
+  function gameOver() {
+    running = false;
+    beep(130, 0.25, "sawtooth", 0.08);
+    if (score > best) {
+      best = score;
+      localStorage.setItem("klyqo:snake:best", String(best));
+      bestEl.textContent = best;
+    }
+    try {
+      window.parent.postMessage({ type: "klyqo:score", score }, window.location.origin);
+    } catch {}
+    ovTitle.textContent = "ROUND OVER";
+    ovSub.textContent = `Final score: ${score} · Best: ${best}`;
+    startBtn.textContent = "Play Again";
+    overlay.classList.remove("hidden");
+  }
+
+  function turn(nx, ny) {
+    const last = queue.length ? queue[queue.length - 1] : dir;
+    if (last.x + nx === 0 && last.y + ny === 0) return;
+    if (last.x === nx && last.y === ny) return;
+    if (queue.length < 3) queue.push({ x: nx, y: ny });
+  }
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+    if (!running && (k === "enter" || k === " ")) { reset(); return; }
+    if (k === "p" || k === " ") {
+      if (running) { paused = !paused; pauseBtn.textContent = paused ? "Resume" : "Pause"; }
+      return;
+    }
+    if (k === "r") { reset(); return; }
+    if (k === "arrowup" || k === "w") turn(0, -1);
+    if (k === "arrowdown" || k === "s") turn(0, 1);
+    if (k === "arrowleft" || k === "a") turn(-1, 0);
+    if (k === "arrowright" || k === "d") turn(1, 0);
+  });
+
+  let touchStart = null;
+  canvas.addEventListener("pointerdown", (e) => { touchStart = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!touchStart) return;
+    const dx = e.clientX - touchStart.x;
+    const dy = e.clientY - touchStart.y;
+    if (Math.hypot(dx, dy) > 18) {
+      if (Math.abs(dx) > Math.abs(dy)) turn(dx > 0 ? 1 : -1, 0);
+      else turn(0, dy > 0 ? 1 : -1);
+    }
+    touchStart = null;
+  });
+
+  startBtn.onclick = reset;
+  pauseBtn.onclick = () => {
+    if (!running) return;
+    paused = !paused;
+    pauseBtn.textContent = paused ? "Resume" : "Pause";
+  };
+  muteBtn.onclick = () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "SFX: Off" : "SFX: On";
+  };
+  modeBtn.onclick = () => {
+    wrapWalls = !wrapWalls;
+    modeBtn.textContent = wrapWalls ? "Walls: Wrap" : "Walls: Solid";
+  };
+
+  function step() {
+    if (queue.length) dir = queue.shift();
+    let nx = snake[0].x + dir.x;
+    let ny = snake[0].y + dir.y;
+    if (wrapWalls) {
+      nx = (nx + GRID) % GRID;
+      ny = (ny + GRID) % GRID;
+    } else if (nx < 0 || ny < 0 || nx >= GRID || ny >= GRID) {
+      gameOver(); return;
+    }
+    if (snake.some((s, idx) => idx < snake.length - 1 && s.x === nx && s.y === ny)) {
+      gameOver(); return;
+    }
+    snake.unshift({ x: nx, y: ny });
+    if (nx === food.x && ny === food.y) {
+      const now = performance.now();
+      combo = now - lastEatTime < 2800 ? Math.min(combo + 1, 5) : 1;
+      lastEatTime = now;
+      score += 10 * combo;
+      scoreEl.textContent = score;
+      comboEl.textContent = combo > 1 ? `x${combo} COMBO` : "";
+      tickMs = Math.max(62, tickMs - 1.5);
+      beep(440 + combo * 70, 0.08, "triangle", 0.06);
+      spawnFood();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (running && !paused && now - lastStep >= tickMs) {
+      lastStep = now;
+      step();
+    }
+    const cell = size / GRID;
+    ctx.fillStyle = "#101412";
+    ctx.fillRect(0, 0, size, size);
+
+    ctx.strokeStyle = "#19201c";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < GRID; i++) {
+      ctx.beginPath(); ctx.moveTo(i * cell, 0); ctx.lineTo(i * cell, size); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * cell); ctx.lineTo(size, i * cell); ctx.stroke();
+    }
+
+    if (food) {
+      const pulse = 0.85 + Math.sin(now * 0.008) * 0.12;
+      const r = (cell * 0.36) * pulse;
+      ctx.fillStyle = "#ff6b4a";
+      ctx.beginPath();
+      ctx.arc((food.x + 0.5) * cell, (food.y + 0.5) * cell, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (snake) {
+      snake.forEach((seg, i) => {
+        const pad = i === 0 ? 1.5 : 2.5;
+        ctx.fillStyle = i === 0 ? "#e9ff94" : i % 2 === 0 ? "#d4fb54" : "#9dc43b";
+        ctx.beginPath();
+        ctx.roundRect(seg.x * cell + pad, seg.y * cell + pad, cell - pad * 2, cell - pad * 2, 5);
+        ctx.fill();
+      });
+    }
+  }
+  requestAnimationFrame(draw);
+})();
+</script>
+</body>
+</html>

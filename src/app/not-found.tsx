@@ -1,3 +1,23 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
-export default function NotFound() { return <section className="text-page"><span className="eyebrow">404 / OFF THE MAP</span><h1>This level<br />doesn’t exist<span className="lime">.</span></h1><p className="intro">Let’s get you back to the good stuff.</p><Link href="/" className="btn btn-lime"><ArrowLeft size={15}/>Back to the playground</Link></section>; }
+import Navbar from "@/components/Navbar";
+
+export default function NotFound() {
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <Navbar />
+      <main className="mx-auto flex max-w-xl flex-col items-center px-4 py-24 text-center">
+        <span className="font-mono text-sm font-bold text-[var(--brand)]">404</span>
+        <h1 className="mt-2 text-3xl font-bold">Cartridge not found</h1>
+        <p className="mt-2 text-sm text-[var(--muted)]">
+          That game or page doesn’t exist in the KLYQO catalog.
+        </p>
+        <Link
+          href="/"
+          className="tactile-btn mt-6 rounded-xl bg-[var(--brand)] px-5 py-2.5 text-sm font-bold text-white"
+        >
+          Back to Arcade
+        </Link>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Dead Pixel — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0e1013; color: #f4f5f7; font-family: ui-monospace, monospace; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; font-size: 13px; }
+  .pill { background: rgba(22,25,31,0.88); border: 1px solid #2a303c; border-radius: 8px; padding: 6px 12px; }
+  .overlay { position: fixed; inset: 0; background: rgba(14,16,19,0.84); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+  .overlay.hidden { display: none; }
+  button { background: #fb7185; color: #0e1013; border: none; border-radius: 8px; padding: 10px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="pill">SHARDS <b id="score" style="color:#fb7185">0</b></div>
+    <div class="pill">DASH <b id="dash" style="color:#d4fb54">READY</b></div>
+  </div>
+  <div id="overlay" class="overlay">
+    <h2 id="ovTitle" style="margin:0;color:#fb7185;font-size:26px">DEAD PIXEL</h2>
+    <p id="ovSub" style="margin:0;color:#9ca3af;font-size:13px">WASD / Arrows Move · Space / Click Phase Dash through lasers · Grab lime shards</p>
+    <button id="startBtn">Boot Pixel</button>
+  </div>
+<script>
+(() => {
+  const c = document.getElementById("c"), ctx = c.getContext("2d");
+  const scoreEl = document.getElementById("score"), dashEl = document.getElementById("dash");
+  const overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovSub = document.getElementById("ovSub"), startBtn = document.getElementById("startBtn");
+  let W = 800, H = 500;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize(); window.addEventListener("resize", resize);
+
+  const keys = {};
+  window.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; if (!running && e.key === " ") reset(); });
+  window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+  let px, lasers, shard, score, dashT, dashCd, spawnT, running = false;
+  function spawnShard() {
+    shard = { x: 40 + Math.random() * (W - 80), y: 40 + Math.random() * (H - 80) };
+  }
+  function spawnLaser() {
+    const horiz = Math.random() > 0.5;
+    lasers.push({ horiz, pos: horiz ? 40 + Math.random() * (H - 80) : 40 + Math.random() * (W - 80), warn: 0.85, live: 0.45 });
+  }
+  function reset() {
+    px = { x: W / 2, y: H / 2, vx: 1, vy: 0 };
+    lasers = []; score = 0; dashT = 0; dashCd = 0; spawnT = 0.6;
+    scoreEl.textContent = "0"; dashEl.textContent = "READY";
+    spawnShard(); running = true; overlay.classList.add("hidden");
+  }
+  startBtn.onclick = reset;
+  c.addEventListener("pointerdown", () => { if (running && dashCd <= 0) { dashT = 0.22; dashCd = 1.2; } });
+
+  function endGame() {
+    running = false;
+    try { window.parent.postMessage({ type: "klyqo:score", score }, window.location.origin); } catch {}
+    ovTitle.textContent = "PIXEL BURNED";
+    ovSub.textContent = `Shards Collected: ${score}`;
+    startBtn.textContent = "Reboot";
+    overlay.classList.remove("hidden");
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+
+    if (running) {
+      let mx = 0, my = 0;
+      if (keys["arrowleft"] || keys["a"]) mx -= 1;
+      if (keys["arrowright"] || keys["d"]) mx += 1;
+      if (keys["arrowup"] || keys["w"]) my -= 1;
+      if (keys["arrowdown"] || keys["s"]) my += 1;
+      if (mx || my) { const d = Math.hypot(mx, my); mx /= d; my /= d; px.vx = mx; px.vy = my; }
+      if (keys[" "] && dashCd <= 0) { dashT = 0.22; dashCd = 1.2; }
+      if (dashT > 0) dashT -= dt;
+      if (dashCd > 0) dashCd -= dt;
+      dashEl.textContent = dashT > 0 ? "PHASING" : dashCd > 0 ? `${dashCd.toFixed(1)}s` : "READY";
+
+      const spd = dashT > 0 ? 580 : 260;
+      px.x = Math.max(16, Math.min(W - 16, px.x + (dashT > 0 ? px.vx : mx) * spd * dt));
+      px.y = Math.max(16, Math.min(H - 16, px.y + (dashT > 0 ? px.vy : my) * spd * dt));
+
+      if (Math.hypot(px.x - shard.x, px.y - shard.y) < 24) {
+        score += 50; scoreEl.textContent = score; spawnShard();
+      }
+      spawnT -= dt;
+      if (spawnT <= 0) {
+        spawnT = Math.max(0.45, 1.3 - score * 0.0008);
+        spawnLaser();
+      }
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        if (l.warn > 0) l.warn -= dt;
+        else {
+          l.live -= dt;
+          if (dashT <= 0) {
+            const hit = l.horiz ? Math.abs(px.y - l.pos) < 12 : Math.abs(px.x - l.pos) < 12;
+            if (hit) { endGame(); break; }
+          }
+          if (l.live <= 0) lasers.splice(i, 1);
+        }
+      }
+    }
+
+    ctx.fillStyle = "#110d10"; ctx.fillRect(0, 0, W, H);
+    if (lasers) {
+      lasers.forEach(l => {
+        if (l.warn > 0) {
+          ctx.strokeStyle = "rgba(251,113,133,0.35)"; ctx.lineWidth = 2; ctx.setLineDash([8, 8]);
+        } else {
+          ctx.strokeStyle = "#fb7185"; ctx.lineWidth = 10; ctx.setLineDash([]);
+        }
+        ctx.beginPath();
+        if (l.horiz) { ctx.moveTo(0, l.pos); ctx.lineTo(W, l.pos); }
+        else { ctx.moveTo(l.pos, 0); ctx.lineTo(l.pos, H); }
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+    }
+    if (shard) {
+      ctx.fillStyle = "#d4fb54";
+      ctx.beginPath(); ctx.moveTo(shard.x, shard.y - 11); ctx.lineTo(shard.x + 11, shard.y); ctx.lineTo(shard.x, shard.y + 11); ctx.lineTo(shard.x - 11, shard.y); ctx.closePath(); ctx.fill();
+    }
+    if (px) {
+      ctx.fillStyle = dashT > 0 ? "#d4fb54" : "#fb7185";
+      ctx.fillRect(px.x - 10, px.y - 10, 20, 20);
+      ctx.fillStyle = "#fff1f2";
+      ctx.fillRect(px.x - 4, px.y - 4, 8, 8);
+    }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

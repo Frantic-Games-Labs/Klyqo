@@ -1,7 +1,32 @@
 import Link from "next/link";
-import PrivacyControls from "@/components/PrivacyControls";
-export const metadata = { title: "Privacy & cookies" };
-export default function Privacy() {
-  const contact = process.env.PUBLISHER_CONTACT_EMAIL;
-  return <article className="text-page"><span className="eyebrow">YOUR GAME. YOUR CHOICES.</span><h1>A little privacy.<br />By default<span className="lime">.</span></h1><p className="intro">KLYQO works without a player account. Here’s what this site stores, why it stores it, and how you can clear it.</p><section className="text-section"><h2>On your device</h2><p>Your saved games, recently played list, ad preference and personal best scores use browser local storage. These are not sent as a personal profile to our database. Clearing browser data will remove them. The creator studio uses a secure, HTTP-only authentication cookie for signed-in publishers.</p></section><section className="text-section"><h2>In the site’s database</h2><p>Launching a game increments its play counter. Finishing a supported demo may submit a score under the generic name “Player,” together with the game and timestamp. If you explicitly join a release list, we store your email, selected game and opt-in time. No email is sent automatically by this build. The publisher may export those opt-ins to an email delivery service for the updates you requested.</p><p>Request addresses are used briefly in server memory for abuse prevention. Hosting infrastructure may maintain its own access logs. Release opt-ins are retained until removed or no longer needed for the requested updates.</p></section><section className="text-section"><h2>Advertising and third parties</h2><p>Advertising code is disabled unless the publisher configures and enables it. When enabled, Google AdSense may use cookies or similar technologies for ad delivery, measurement, fraud prevention and, where permitted and consented, personalised ads. A Google-certified consent platform must be configured for regions where it is required. See <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener noreferrer">Google’s advertising privacy information</a>.</p><p>External games can have their own data practices. They are identified by their delivery settings and isolated from the site interface. Same-domain game uploads should only come from trusted publishers.</p></section><section className="text-section"><h2>Your controls</h2><PrivacyControls/></section><section className="text-section"><h2>Questions and requests</h2>{contact?<p>Contact the publisher at <a href={`mailto:${contact}`}>{contact}</a> for access, correction or deletion requests involving server-side data.</p>:<p>This preview has no published operator contact address yet. Before a public monetised launch, the publisher must configure a contact address and identify the site operator. On-device clearing and release-list removal work above now.</p>}<p>We do not knowingly collect release signups from children who cannot legally consent. If you are under the applicable consent age, do not submit an email address.</p></section><Link href="/" className="back-link">← Back to the playground</Link></article>;
+import Navbar from "@/components/Navbar";
+
+export default function PrivacyPage() {
+  const contact = process.env.PUBLISHER_CONTACT_EMAIL ?? "hello@klyqo.swiftsane.com";
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
+      <Navbar />
+      <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+        <h1 className="text-3xl font-bold">Privacy Policy</h1>
+        <div className="mt-6 space-y-4 text-sm leading-relaxed text-[var(--muted)]">
+          <p>
+            KLYQO lets you play browser games without creating an account. Your personal bests,
+            saved favorites, and recently played list stay in your browser’s local storage.
+          </p>
+          <p>
+            When a game submits a score to the arcade leaderboard, only your chosen display handle
+            and numeric score are stored.
+          </p>
+          <p>
+            If you join the release list, your email is stored solely to notify you of new KLYQO
+            game drops. Contact <span className="text-[var(--text)]">{contact}</span> to request
+            deletion at any time.
+          </p>
+        </div>
+        <Link href="/" className="mt-8 inline-block text-sm text-[var(--brand)] hover:underline">
+          ← Back to arcade
+        </Link>
+      </main>
+    </div>
+  );
 }

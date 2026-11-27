@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Orbit Zero — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0e1013; color: #f4f5f7; font-family: ui-monospace, monospace; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .hud { position: fixed; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; pointer-events: none; font-size: 13px; }
+  .pill { background: rgba(22,25,31,0.88); border: 1px solid #2a303c; border-radius: 8px; padding: 6px 12px; }
+  .overlay { position: fixed; inset: 0; background: rgba(14,16,19,0.84); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+  .overlay.hidden { display: none; }
+  button { background: #fbbf24; color: #0e1013; border: none; border-radius: 8px; padding: 10px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <div class="pill">CORES <b id="score" style="color:#fbbf24">0</b></div>
+    <div class="pill">SHIELD <b id="shield" style="color:#38bdf8">READY</b></div>
+  </div>
+  <div id="overlay" class="overlay">
+    <h2 id="ovTitle" style="margin:0;color:#fbbf24;font-size:26px">ORBIT ZERO</h2>
+    <p id="ovSub" style="margin:0;color:#9ca3af;font-size:13px">WASD / Arrows or drag to thrust · Collect gold cores · Avoid asteroids &amp; the star</p>
+    <button id="startBtn">Launch Pod</button>
+  </div>
+<script>
+(() => {
+  const c = document.getElementById("c"), ctx = c.getContext("2d");
+  const scoreEl = document.getElementById("score"), shieldEl = document.getElementById("shield");
+  const overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovSub = document.getElementById("ovSub"), startBtn = document.getElementById("startBtn");
+  let W = 800, H = 500;
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    c.width = W * dpr; c.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize(); window.addEventListener("resize", resize);
+
+  const keys = {};
+  window.addEventListener("keydown", e => { keys[e.key.toLowerCase()] = true; if (!running && e.key === " ") reset(); });
+  window.addEventListener("keyup", e => { keys[e.key.toLowerCase()] = false; });
+
+  let pointer = null;
+  c.addEventListener("pointerdown", e => { pointer = { x: e.clientX, y: e.clientY }; });
+  c.addEventListener("pointermove", e => { if (pointer) pointer = { x: e.clientX, y: e.clientY }; });
+  c.addEventListener("pointerup", () => { pointer = null; });
+
+  let pod, rocks, core, score, shieldCd, shieldActive, running = false;
+  function spawnCore() {
+    const a = Math.random() * Math.PI * 2;
+    const r = 90 + Math.random() * Math.min(W, H) * 0.34;
+    core = { x: W / 2 + Math.cos(a) * r, y: H / 2 + Math.sin(a) * r };
+  }
+  function reset() {
+    pod = { x: W / 2 + 140, y: H / 2, vx: 0, vy: -140 };
+    rocks = [];
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 / 6) * i;
+      const r = 130 + Math.random() * 110;
+      rocks.push({ x: W / 2 + Math.cos(a) * r, y: H / 2 + Math.sin(a) * r, vx: Math.sin(a) * 55, vy: -Math.cos(a) * 55, r: 10 + Math.random() * 8 });
+    }
+    score = 0; shieldCd = 0; shieldActive = 0; running = true;
+    scoreEl.textContent = "0"; shieldEl.textContent = "READY";
+    spawnCore(); overlay.classList.add("hidden");
+  }
+  startBtn.onclick = reset;
+
+  function endGame() {
+    running = false;
+    try { window.parent.postMessage({ type: "klyqo:score", score }, window.location.origin); } catch {}
+    ovTitle.textContent = "SIGNAL LOST";
+    ovSub.textContent = `Cores Harvested: ${score}`;
+    startBtn.textContent = "Relaunch";
+    overlay.classList.remove("hidden");
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    const cx = W / 2, cy = H / 2;
+
+    if (running) {
+      let ax = 0, ay = 0;
+      if (keys["arrowleft"] || keys["a"]) ax -= 1;
+      if (keys["arrowright"] || keys["d"]) ax += 1;
+      if (keys["arrowup"] || keys["w"]) ay -= 1;
+      if (keys["arrowdown"] || keys["s"]) ay += 1;
+      if (pointer) {
+        const dx = pointer.x - pod.x, dy = pointer.y - pod.y;
+        const d = Math.hypot(dx, dy) || 1;
+        ax = dx / d; ay = dy / d;
+      }
+      if (keys[" "] && shieldCd <= 0) { shieldActive = 1.6; shieldCd = 6; }
+      if (shieldActive > 0) shieldActive -= dt;
+      if (shieldCd > 0) shieldCd -= dt;
+      shieldEl.textContent = shieldActive > 0 ? "ACTIVE" : shieldCd > 0 ? `${Math.ceil(shieldCd)}s` : "READY";
+
+      const dx = cx - pod.x, dy = cy - pod.y;
+      const dist = Math.max(20, Math.hypot(dx, dy));
+      const grav = 110000 / (dist * dist + 1400);
+      pod.vx += ((dx / dist) * grav + ax * 280) * dt;
+      pod.vy += ((dy / dist) * grav + ay * 280) * dt;
+      pod.vx *= 0.996; pod.vy *= 0.996;
+      pod.x += pod.vx * dt; pod.y += pod.vy * dt;
+
+      if (pod.x < 10 || pod.x > W - 10) pod.vx *= -0.8;
+      if (pod.y < 10 || pod.y > H - 10) pod.vy *= -0.8;
+      pod.x = Math.max(10, Math.min(W - 10, pod.x));
+      pod.y = Math.max(10, Math.min(H - 10, pod.y));
+
+      if (dist < 36 && shieldActive <= 0) { endGame(); }
+      if (Math.hypot(pod.x - core.x, pod.y - core.y) < 22) {
+        score += 100; scoreEl.textContent = score; spawnCore();
+        if (rocks.length < 14) {
+          const a = Math.random() * Math.PI * 2;
+          rocks.push({ x: cx + Math.cos(a) * 220, y: cy + Math.sin(a) * 220, vx: -Math.sin(a) * 70, vy: Math.cos(a) * 70, r: 10 + Math.random() * 8 });
+        }
+      }
+      rocks.forEach(r => {
+        const rdx = cx - r.x, rdy = cy - r.y, rd = Math.max(30, Math.hypot(rdx, rdy));
+        const rg = 65000 / (rd * rd + 1600);
+        r.vx += (rdx / rd) * rg * dt; r.vy += (rdy / rd) * rg * dt;
+        r.x += r.vx * dt; r.y += r.vy * dt;
+        if (Math.hypot(r.x - pod.x, r.y - pod.y) < r.r + 9 && shieldActive <= 0) endGame();
+      });
+    }
+
+    ctx.fillStyle = "#0e1013"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "#1f242d"; ctx.lineWidth = 1;
+    [95, 165, 240].forEach(rad => { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke(); });
+    ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(cx, cy, 28, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(251,191,36,0.28)"; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(cx, cy, 36, 0, Math.PI * 2); ctx.stroke();
+
+    if (core) {
+      ctx.fillStyle = "#d4fb54"; ctx.beginPath(); ctx.arc(core.x, core.y, 9, 0, Math.PI * 2); ctx.fill();
+    }
+    if (rocks) {
+      ctx.fillStyle = "#64748b";
+      rocks.forEach(r => { ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2); ctx.fill(); });
+    }
+    if (pod) {
+      if (shieldActive > 0) {
+        ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pod.x, pod.y, 17, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = "#f4f5f7"; ctx.beginPath(); ctx.arc(pod.x, pod.y, 9, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

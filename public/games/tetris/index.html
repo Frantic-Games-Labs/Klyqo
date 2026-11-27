@@ -1,1 +1,218 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Tetris demo — KLYQO</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/games/shared.css"></head><body><a class="direct-brand" href="/">klyqo.</a><main class="game tetris"><div class="game-hud"><div class="hud-stat"><label>SCORE</label><strong id="score">000</strong></div><div class="hud-stat"><label>LINES</label><strong id="lines">0</strong></div><div class="hud-stat"><label>LEVEL</label><strong id="level">1</strong></div><button id="pause" class="pause-button" aria-label="Pause game" title="P to pause">Ⅱ</button></div><div class="board-region" id="region"><div class="tetris-layout"><div class="board-wrap"><canvas id="board" aria-label="Falling block playing field" role="img"></canvas><div class="game-overlay" id="overlay"><p class="overlay-kicker">TETRIS / FIND YOUR FLOW</p><h1 id="headline" class="count-number">3</h1><p id="message">A little room to clear your mind.</p><button class="game-button hidden" id="action">Play again</button></div></div><aside class="tetris-side"><label>NEXT UP</label><canvas id="next" width="92" height="92" aria-label="Next piece preview"></canvas><label>ON HOLD / C</label><canvas id="hold" width="92" height="92" aria-label="Held piece preview"></canvas><p>← → MOVE<br>↑ ROTATE<br>↓ SOFT DROP<br>SPACE DROP<br>C HOLD<br>P PAUSE</p></aside></div></div><div class="touch-controls" aria-label="Touch controls"><button data-action="left" aria-label="Move left">←</button><button data-action="rotate" aria-label="Rotate piece">↻</button><button data-action="right" aria-label="Move right">→</button><button data-action="down" aria-label="Soft drop">↓</button><button data-action="drop" class="wide" aria-label="Hard drop">DROP ⇓</button><button data-action="hold" class="wide" aria-label="Hold piece">HOLD</button></div><div class="game-tips">AN INDEPENDENT FALLING-BLOCK DEMO &nbsp; · &nbsp; NOT AFFILIATED WITH THE TETRIS COMPANY</div></main><script src="/games/tetris/game.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Blockfall — KLYQO</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #0e1013; color: #f4f5f7;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+  }
+  .wrap { display: flex; gap: 14px; align-items: flex-start; padding: 10px; max-height: 98vh; }
+  .board-wrap { position: relative; border: 2px solid #2a303c; border-radius: 10px; overflow: hidden; background: #10161e; }
+  canvas#board { display: block; width: min(300px, 60vw); height: min(600px, 84vh); }
+  .side { display: flex; flex-direction: column; gap: 10px; width: 128px; }
+  .panel { background: #16191f; border: 1px solid #2a303c; border-radius: 10px; padding: 10px; }
+  .lbl { font-size: 10px; color: #9ca3af; letter-spacing: 0.08em; margin-bottom: 4px; }
+  .val { font-size: 18px; font-weight: 700; color: #38bdf8; }
+  button {
+    width: 100%; background: #1f242d; color: #f4f5f7; border: 1px solid #2a303c;
+    border-radius: 8px; padding: 7px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  button:hover { border-color: #38bdf8; color: #38bdf8; }
+  .overlay {
+    position: absolute; inset: 0; background: rgba(14,16,19,0.86);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; text-align: center; padding: 16px;
+  }
+  .overlay.hidden { display: none; }
+  .primary { background: #38bdf8; color: #0e1013; border: none; font-weight: 700; padding: 10px 18px; width: auto; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="board-wrap">
+    <canvas id="board" width="300" height="600"></canvas>
+    <div id="overlay" class="overlay">
+      <h2 id="ovTitle" style="margin:0;color:#38bdf8">BLOCKFALL</h2>
+      <p id="ovSub" style="margin:0;font-size:12px;color:#9ca3af">← → Move · ↑ Rotate · Space Drop · C Hold</p>
+      <button id="startBtn" class="primary">Start Game</button>
+    </div>
+  </div>
+  <div class="side">
+    <div class="panel"><div class="lbl">SCORE</div><div id="score" class="val">0</div></div>
+    <div class="panel"><div class="lbl">LINES</div><div id="lines" class="val" style="color:#d4fb54">0</div></div>
+    <div class="panel"><div class="lbl">HOLD (C)</div><canvas id="hold" width="96" height="64"></canvas></div>
+    <div class="panel"><div class="lbl">NEXT</div><canvas id="next" width="96" height="64"></canvas></div>
+    <button id="pauseBtn">Pause (P)</button>
+    <button id="muteBtn">SFX: On</button>
+  </div>
+</div>
+<script>
+(() => {
+  const COLS = 10, ROWS = 20, CELL = 30;
+  const COLORS = { I: "#38bdf8", O: "#fbbf24", T: "#d4fb54", S: "#34d399", Z: "#fb7185", J: "#60a5fa", L: "#ff6b4a" };
+  const SHAPES = {
+    I: [[1,1,1,1]], O: [[1,1],[1,1]], T: [[0,1,0],[1,1,1]],
+    S: [[0,1,1],[1,1,0]], Z: [[1,1,0],[0,1,1]], J: [[1,0,0],[1,1,1]], L: [[0,0,1],[1,1,1]]
+  };
+  const board = document.getElementById("board"), ctx = board.getContext("2d");
+  const holdC = document.getElementById("hold"), holdCtx = holdC.getContext("2d");
+  const nextC = document.getElementById("next"), nextCtx = nextC.getContext("2d");
+  const scoreEl = document.getElementById("score"), linesEl = document.getElementById("lines");
+  const overlay = document.getElementById("overlay"), ovTitle = document.getElementById("ovTitle"), ovSub = document.getElementById("ovSub");
+  const startBtn = document.getElementById("startBtn"), pauseBtn = document.getElementById("pauseBtn"), muteBtn = document.getElementById("muteBtn");
+
+  let grid, cur, nextType, holdType, canHold, score, lines, running, paused, dropTimer, dropMs, muted = false, ac = null;
+  function beep(f, d) {
+    if (muted) return;
+    try {
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = f; g.gain.setValueAtTime(0.05, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + d);
+      o.connect(g); g.connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+    } catch {}
+  }
+
+  function randType() { const k = Object.keys(SHAPES); return k[Math.floor(Math.random() * k.length)]; }
+  function makePiece(type) {
+    const m = SHAPES[type].map(r => r.slice());
+    return { type, m, x: Math.floor((COLS - m[0].length) / 2), y: 0 };
+  }
+  function collide(p, ox = 0, oy = 0, m = p.m) {
+    for (let y = 0; y < m.length; y++)
+      for (let x = 0; x < m[y].length; x++)
+        if (m[y][x]) {
+          const nx = p.x + x + ox, ny = p.y + y + oy;
+          if (nx < 0 || nx >= COLS || ny >= ROWS || (ny >= 0 && grid[ny][nx])) return true;
+        }
+    return false;
+  }
+  function rotateMat(m) {
+    return m[0].map((_, i) => m.map(r => r[i]).reverse());
+  }
+  function spawn() {
+    cur = makePiece(nextType);
+    nextType = randType();
+    canHold = true;
+    drawMini(nextCtx, nextType);
+    drawMini(holdCtx, holdType);
+    if (collide(cur)) {
+      running = false;
+      beep(120, 0.25);
+      try { window.parent.postMessage({ type: "klyqo:score", score }, window.location.origin); } catch {}
+      ovTitle.textContent = "TOP OUT";
+      ovSub.textContent = `Score: ${score} · Lines: ${lines}`;
+      startBtn.textContent = "Play Again";
+      overlay.classList.remove("hidden");
+    }
+  }
+  function lock() {
+    cur.m.forEach((r, y) => r.forEach((v, x) => { if (v && cur.y + y >= 0) grid[cur.y + y][cur.x + x] = cur.type; }));
+    let cleared = 0;
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (grid[y].every(Boolean)) {
+        grid.splice(y, 1);
+        grid.unshift(Array(COLS).fill(null));
+        cleared++; y++;
+      }
+    }
+    if (cleared) {
+      const pts = [0, 100, 300, 500, 800][cleared] || 800;
+      score += pts; lines += cleared;
+      dropMs = Math.max(120, 620 - lines * 12);
+      scoreEl.textContent = score; linesEl.textContent = lines;
+      beep(520 + cleared * 90, 0.12);
+    } else beep(210, 0.04);
+    spawn();
+  }
+  function reset() {
+    grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+    score = 0; lines = 0; dropMs = 620; holdType = null; nextType = randType();
+    running = true; paused = false; dropTimer = performance.now();
+    scoreEl.textContent = "0"; linesEl.textContent = "0";
+    pauseBtn.textContent = "Pause (P)";
+    overlay.classList.add("hidden");
+    spawn();
+  }
+  function drawMini(c, type) {
+    c.clearRect(0, 0, 96, 64);
+    if (!type) return;
+    const m = SHAPES[type];
+    const sz = 16, ox = (96 - m[0].length * sz) / 2, oy = (64 - m.length * sz) / 2;
+    c.fillStyle = COLORS[type];
+    m.forEach((r, y) => r.forEach((v, x) => { if (v) c.fillRect(ox + x * sz + 1, oy + y * sz + 1, sz - 2, sz - 2); }));
+  }
+
+  window.addEventListener("keydown", (e) => {
+    const k = e.key.toLowerCase();
+    if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k)) e.preventDefault();
+    if (!running && (k === "enter" || k === " ")) { reset(); return; }
+    if (k === "p") { if (running) { paused = !paused; pauseBtn.textContent = paused ? "Resume" : "Pause (P)"; } return; }
+    if (!running || paused) return;
+    if (k === "arrowleft" || k === "a") { if (!collide(cur, -1, 0)) cur.x--; }
+    else if (k === "arrowright" || k === "d") { if (!collide(cur, 1, 0)) cur.x++; }
+    else if (k === "arrowdown" || k === "s") { if (!collide(cur, 0, 1)) { cur.y++; score += 1; scoreEl.textContent = score; } }
+    else if (k === "arrowup" || k === "w") {
+      const rm = rotateMat(cur.m);
+      for (const kick of [0, -1, 1, -2, 2]) {
+        if (!collide(cur, kick, 0, rm)) { cur.m = rm; cur.x += kick; beep(340, 0.03); break; }
+      }
+    } else if (k === " ") {
+      while (!collide(cur, 0, 1)) { cur.y++; score += 2; }
+      scoreEl.textContent = score;
+      lock();
+    } else if (k === "c" && canHold) {
+      const prev = holdType; holdType = cur.type;
+      cur = prev ? makePiece(prev) : makePiece(nextType);
+      if (!prev) { nextType = randType(); drawMini(nextCtx, nextType); }
+      canHold = false; drawMini(holdCtx, holdType);
+    }
+  });
+
+  startBtn.onclick = reset;
+  pauseBtn.onclick = () => { if (running) { paused = !paused; pauseBtn.textContent = paused ? "Resume" : "Pause (P)"; } };
+  muteBtn.onclick = () => { muted = !muted; muteBtn.textContent = muted ? "SFX: Off" : "SFX: On"; };
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    if (running && !paused && now - dropTimer >= dropMs) {
+      dropTimer = now;
+      if (!collide(cur, 0, 1)) cur.y++;
+      else lock();
+    }
+    ctx.fillStyle = "#10161e";
+    ctx.fillRect(0, 0, 300, 600);
+    ctx.strokeStyle = "#18222e";
+    for (let x = 1; x < COLS; x++) { ctx.beginPath(); ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, 600); ctx.stroke(); }
+    for (let y = 1; y < ROWS; y++) { ctx.beginPath(); ctx.moveTo(0, y * CELL); ctx.lineTo(300, y * CELL); ctx.stroke(); }
+
+    if (grid) {
+      grid.forEach((r, y) => r.forEach((t, x) => {
+        if (t) {
+          ctx.fillStyle = COLORS[t];
+          ctx.fillRect(x * CELL + 1.5, y * CELL + 1.5, CELL - 3, CELL - 3);
+        }
+      }));
+    }
+    if (cur && running) {
+      let gy = cur.y;
+      while (!collide(cur, 0, gy - cur.y + 1)) gy++;
+      ctx.strokeStyle = COLORS[cur.type];
+      ctx.globalAlpha = 0.35;
+      cur.m.forEach((r, y) => r.forEach((v, x) => { if (v) ctx.strokeRect((cur.x + x) * CELL + 2, (gy + y) * CELL + 2, CELL - 4, CELL - 4); }));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = COLORS[cur.type];
+      cur.m.forEach((r, y) => r.forEach((v, x) => { if (v) ctx.fillRect((cur.x + x) * CELL + 1.5, (cur.y + y) * CELL + 1.5, CELL - 3, CELL - 3); }));
+    }
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
