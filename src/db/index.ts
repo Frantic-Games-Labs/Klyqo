@@ -2,25 +2,42 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
-let pool: Pool | null = null;
-let dbInstance: ReturnType<typeof drizzle<typeof schema>> | null = null;
+const globalForDb = globalThis as typeof globalThis & {
+  __klyqoPgPool?: Pool;
+  __klyqoPgUrl?: string;
+};
+
+export function getCleanDatabaseUrl(): string {
+  const raw = process.env.DATABASE_URL?.trim() ?? "";
+  // Strip accidental surrounding quotes or "psql '...'" wrapper pasted from Neon/Supabase UI
+  const noPsql = raw.replace(/^psql\s+/i, "").trim();
+  return noPsql.replace(/^['"]|['"]$/g, "").trim();
+}
 
 export function hasDatabaseUrl(): boolean {
-  return Boolean(process.env.DATABASE_URL && process.env.DATABASE_URL.trim().length > 0);
+  return getCleanDatabaseUrl().length > 0;
+}
+
+function shouldUseSsl(connStr: string): false | { rejectUnauthorized: boolean } {
+  if (/sslmode=disable/i.test(connStr)) return false;
+  if (/localhost|127\.0\.0\.1/i.test(connStr) && !/sslmode=require/i.test(connStr)) {
+    return false;
+  }
+  return { rejectUnauthorized: false };
 }
 
 export function getDb() {
-  if (!hasDatabaseUrl()) {
+  const connStr = getCleanDatabaseUrl();
+  if (!connStr) {
     return null;
   }
-  if (!pool) {
-    pool = new Pool({
-      connectionString: process.env.DATABASE_URL,
+  if (!globalForDb.__klyqoPgPool || globalForDb.__klyqoPgUrl !== connStr) {
+    globalForDb.__klyqoPgPool = new Pool({
+      connectionString: connStr,
       max: 10,
+      ssl: shouldUseSsl(connStr),
     });
+    globalForDb.__klyqoPgUrl = connStr;
   }
-  if (!dbInstance) {
-    dbInstance = drizzle(pool, { schema });
-  }
-  return dbInstance;
+  return drizzle(globalForDb.__klyqoPgPool, { schema });
 }

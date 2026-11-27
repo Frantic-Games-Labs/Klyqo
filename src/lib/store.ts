@@ -149,132 +149,162 @@ function writeLocalStore(data: LocalStoreData): void {
 }
 
 let pgSeeded = false;
+let pgSeedPromise: Promise<void> | null = null;
+
 async function ensurePgSeeded(): Promise<void> {
   const db = getDb();
   if (!db || pgSeeded) return;
+  if (pgSeedPromise) return pgSeedPromise;
 
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS "games" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "slug" varchar(120) NOT NULL UNIQUE,
-      "title" varchar(160) NOT NULL,
-      "tagline" varchar(240) DEFAULT '' NOT NULL,
-      "description" text DEFAULT '' NOT NULL,
-      "category" varchar(60) DEFAULT 'Arcade' NOT NULL,
-      "tags" text DEFAULT '' NOT NULL,
-      "accent" varchar(30) DEFAULT '#d4fb54' NOT NULL,
-      "accent2" varchar(30) DEFAULT '#769333' NOT NULL,
-      "glyph" varchar(12) DEFAULT 'K' NOT NULL,
-      "cover_url" text,
-      "source" varchar(20) DEFAULT 'local' NOT NULL,
-      "url" text,
-      "orientation" varchar(20) DEFAULT 'landscape' NOT NULL,
-      "controls" text DEFAULT 'Keyboard + Mouse' NOT NULL,
-      "weight" varchar(20) DEFAULT 'light' NOT NULL,
-      "status" varchar(20) DEFAULT 'live' NOT NULL,
-      "featured" boolean DEFAULT false NOT NULL,
-      "sort_order" integer DEFAULT 0 NOT NULL,
-      "plays" integer DEFAULT 0 NOT NULL,
-      "hypes" integer DEFAULT 0 NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    );
-  `);
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS "scores" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "game_slug" varchar(120) NOT NULL,
-      "player" varchar(40) DEFAULT 'Player' NOT NULL,
-      "score" integer DEFAULT 0 NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    );
-  `);
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS "subscribers" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "email" varchar(254) NOT NULL,
-      "game_slug" varchar(120) DEFAULT 'all' NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    );
-  `);
-  await db.execute(sql`
-    CREATE UNIQUE INDEX IF NOT EXISTS "subscriber_email_game_idx" ON "subscribers" ("email", "game_slug");
-  `);
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS "admin_users" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "email" varchar(254) NOT NULL UNIQUE,
-      "role" varchar(20) DEFAULT 'admin' NOT NULL,
-      "active" boolean DEFAULT true NOT NULL,
-      "invite_passkey_hash" text,
-      "totp_secret_enc" text,
-      "totp_enabled" boolean DEFAULT false NOT NULL,
-      "last_totp_step" integer,
-      "failed_attempts" integer DEFAULT 0 NOT NULL,
-      "locked_until" timestamp with time zone,
-      "token_version" integer DEFAULT 1 NOT NULL,
-      "invited_by" varchar(254),
-      "last_login_at" timestamp with time zone,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    );
-  `);
+  pgSeedPromise = (async () => {
+    const regResult = await db.execute(sql`
+      SELECT
+        to_regclass('public.games')::text AS games_tbl,
+        to_regclass('public.scores')::text AS scores_tbl,
+        to_regclass('public.subscribers')::text AS subs_tbl,
+        to_regclass('public.admin_users')::text AS admins_tbl,
+        to_regclass('public.app_migrations')::text AS mig_tbl
+    `);
+    const regRow = (regResult.rows?.[0] ?? {}) as Record<string, string | null>;
 
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS "app_migrations" (
-      "name" varchar(100) PRIMARY KEY NOT NULL,
-      "created_at" timestamp with time zone DEFAULT now() NOT NULL
-    );
-  `);
-
-  const v2Migration = await db
-    .select({ name: appMigrations.name })
-    .from(appMigrations)
-    .where(eq(appMigrations.name, "klyqo_v2_playable_six"))
-    .limit(1);
-
-  if (v2Migration.length === 0) {
-    for (const sg of seedGames) {
-      await db
-        .insert(games)
-        .values(sg)
-        .onConflictDoUpdate({
-          target: games.slug,
-          set: {
-            title: sg.title,
-            tagline: sg.tagline ?? "",
-            description: sg.description ?? "",
-            category: sg.category ?? "Arcade",
-            coverUrl: sg.coverUrl ?? null,
-            source: sg.source ?? "local",
-            controls: sg.controls ?? "Keyboard + Mouse",
-            status: sg.status ?? "live",
-            featured: Boolean(sg.featured),
-            sortOrder: sg.sortOrder ?? 0,
-          },
-        });
+    if (!regRow.games_tbl) {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "games" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "slug" varchar(120) NOT NULL UNIQUE,
+          "title" varchar(160) NOT NULL,
+          "tagline" varchar(240) DEFAULT '' NOT NULL,
+          "description" text DEFAULT '' NOT NULL,
+          "category" varchar(60) DEFAULT 'Arcade' NOT NULL,
+          "tags" text DEFAULT '' NOT NULL,
+          "accent" varchar(30) DEFAULT '#d4fb54' NOT NULL,
+          "accent2" varchar(30) DEFAULT '#769333' NOT NULL,
+          "glyph" varchar(12) DEFAULT 'K' NOT NULL,
+          "cover_url" text,
+          "source" varchar(20) DEFAULT 'local' NOT NULL,
+          "url" text,
+          "orientation" varchar(20) DEFAULT 'landscape' NOT NULL,
+          "controls" text DEFAULT 'Keyboard + Mouse' NOT NULL,
+          "weight" varchar(20) DEFAULT 'light' NOT NULL,
+          "status" varchar(20) DEFAULT 'live' NOT NULL,
+          "featured" boolean DEFAULT false NOT NULL,
+          "sort_order" integer DEFAULT 0 NOT NULL,
+          "plays" integer DEFAULT 0 NOT NULL,
+          "hypes" integer DEFAULT 0 NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+      `);
     }
-    await db
-      .insert(appMigrations)
-      .values({ name: "klyqo_v2_playable_six" })
-      .onConflictDoNothing();
-  }
-  const saEmail = getSuperadminEmail();
-  const existingSa = await db
-    .select({ id: adminUsers.id })
-    .from(adminUsers)
-    .where(eq(adminUsers.email, saEmail))
-    .limit(1);
-  if (existingSa.length === 0) {
-    await db
-      .insert(adminUsers)
-      .values({
-        email: saEmail,
-        role: "superadmin",
-        active: true,
-        totpEnabled: false,
-      })
-      .onConflictDoNothing();
-  }
-  pgSeeded = true;
+    if (!regRow.scores_tbl) {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "scores" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "game_slug" varchar(120) NOT NULL,
+          "player" varchar(40) DEFAULT 'Player' NOT NULL,
+          "score" integer DEFAULT 0 NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+      `);
+    }
+    if (!regRow.subs_tbl) {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "subscribers" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "email" varchar(254) NOT NULL,
+          "game_slug" varchar(120) DEFAULT 'all' NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+      `);
+      await db.execute(sql`
+        CREATE UNIQUE INDEX IF NOT EXISTS "subscriber_email_game_idx" ON "subscribers" ("email", "game_slug");
+      `);
+    }
+    if (!regRow.admins_tbl) {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "admin_users" (
+          "id" serial PRIMARY KEY NOT NULL,
+          "email" varchar(254) NOT NULL UNIQUE,
+          "role" varchar(20) DEFAULT 'admin' NOT NULL,
+          "active" boolean DEFAULT true NOT NULL,
+          "invite_passkey_hash" text,
+          "totp_secret_enc" text,
+          "totp_enabled" boolean DEFAULT false NOT NULL,
+          "last_totp_step" integer,
+          "failed_attempts" integer DEFAULT 0 NOT NULL,
+          "locked_until" timestamp with time zone,
+          "token_version" integer DEFAULT 1 NOT NULL,
+          "invited_by" varchar(254),
+          "last_login_at" timestamp with time zone,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+      `);
+    }
+    if (!regRow.mig_tbl) {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS "app_migrations" (
+          "name" varchar(100) PRIMARY KEY NOT NULL,
+          "created_at" timestamp with time zone DEFAULT now() NOT NULL
+        );
+      `);
+    }
+
+    const v2Migration = await db
+      .select({ name: appMigrations.name })
+      .from(appMigrations)
+      .where(eq(appMigrations.name, "klyqo_v2_playable_six"))
+      .limit(1);
+
+    if (v2Migration.length === 0) {
+      for (const sg of seedGames) {
+        await db
+          .insert(games)
+          .values(sg)
+          .onConflictDoUpdate({
+            target: games.slug,
+            set: {
+              title: sg.title,
+              tagline: sg.tagline ?? "",
+              description: sg.description ?? "",
+              category: sg.category ?? "Arcade",
+              coverUrl: sg.coverUrl ?? null,
+              source: sg.source ?? "local",
+              controls: sg.controls ?? "Keyboard + Mouse",
+              status: sg.status ?? "live",
+              featured: Boolean(sg.featured),
+              sortOrder: sg.sortOrder ?? 0,
+            },
+          });
+      }
+      await db
+        .insert(appMigrations)
+        .values({ name: "klyqo_v2_playable_six" })
+        .onConflictDoNothing();
+    }
+
+    const saEmail = getSuperadminEmail();
+    const existingSa = await db
+      .select({ id: adminUsers.id })
+      .from(adminUsers)
+      .where(eq(adminUsers.email, saEmail))
+      .limit(1);
+    if (existingSa.length === 0) {
+      await db
+        .insert(adminUsers)
+        .values({
+          email: saEmail,
+          role: "superadmin",
+          active: true,
+          totpEnabled: false,
+        })
+        .onConflictDoNothing();
+    }
+    pgSeeded = true;
+  })().catch((err) => {
+    pgSeedPromise = null;
+    throw err;
+  });
+
+  return pgSeedPromise;
 }
 
 export interface GameQueryOptions {
