@@ -330,47 +330,51 @@ export async function queryGames(opts: GameQueryOptions = {}): Promise<{
 
   const db = getDb();
   if (db) {
-    await ensurePgSeeded();
-    const conditions = [];
-    if (category && category.toLowerCase() !== "all") {
-      conditions.push(eq(games.category, category));
-    }
-    if (status && status !== "all") {
-      conditions.push(eq(games.status, status));
-    }
-    if (q) {
-      const pattern = `%${q}%`;
-      conditions.push(
-        or(
-          ilike(games.title, pattern),
-          ilike(games.tagline, pattern),
-          ilike(games.tags, pattern),
-          ilike(games.category, pattern)
-        )
-      );
-    }
+    try {
+      await ensurePgSeeded();
+      const conditions = [];
+      if (category && category.toLowerCase() !== "all") {
+        conditions.push(eq(games.category, category));
+      }
+      if (status && status !== "all") {
+        conditions.push(eq(games.status, status));
+      }
+      if (q) {
+        const pattern = `%${q}%`;
+        conditions.push(
+          or(
+            ilike(games.title, pattern),
+            ilike(games.tagline, pattern),
+            ilike(games.tags, pattern),
+            ilike(games.category, pattern)
+          )
+        );
+      }
 
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
-    const orderBy =
-      sort === "plays"
-        ? [desc(games.plays), asc(games.sortOrder)]
-        : sort === "hypes"
-          ? [desc(games.hypes), asc(games.sortOrder)]
-          : sort === "newest"
-            ? [desc(games.createdAt), desc(games.id)]
-            : [desc(games.featured), asc(games.sortOrder), asc(games.id)];
+      const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+      const orderBy =
+        sort === "plays"
+          ? [desc(games.plays), asc(games.sortOrder)]
+          : sort === "hypes"
+            ? [desc(games.hypes), asc(games.sortOrder)]
+            : sort === "newest"
+              ? [desc(games.createdAt), desc(games.id)]
+              : [desc(games.featured), asc(games.sortOrder), asc(games.id)];
 
-    const [rows, countRows, catRows] = await Promise.all([
-      db.select().from(games).where(whereClause).orderBy(...orderBy).limit(limit).offset(offset),
-      db.select({ count: sql<number>`count(*)::int` }).from(games).where(whereClause),
-      db.selectDistinct({ category: games.category }).from(games),
-    ]);
+      const [rows, countRows, catRows] = await Promise.all([
+        db.select().from(games).where(whereClause).orderBy(...orderBy).limit(limit).offset(offset),
+        db.select({ count: sql<number>`count(*)::int` }).from(games).where(whereClause),
+        db.selectDistinct({ category: games.category }).from(games),
+      ]);
 
-    return {
-      games: rows,
-      total: countRows[0]?.count ?? rows.length,
-      categories: catRows.map((c) => c.category).sort(),
-    };
+      return {
+        games: rows,
+        total: countRows[0]?.count ?? rows.length,
+        categories: catRows.map((c) => c.category).sort(),
+      };
+    } catch (err) {
+      console.error("[KLYQO] Postgres queryGames failed, serving fallback catalog:", err);
+    }
   }
 
   const store = readLocalStore();
@@ -405,9 +409,13 @@ export async function queryGames(opts: GameQueryOptions = {}): Promise<{
 export async function getGameBySlug(slug: string): Promise<Game | null> {
   const db = getDb();
   if (db) {
-    await ensurePgSeeded();
-    const rows = await db.select().from(games).where(eq(games.slug, slug)).limit(1);
-    return rows[0] ?? null;
+    try {
+      await ensurePgSeeded();
+      const rows = await db.select().from(games).where(eq(games.slug, slug)).limit(1);
+      return rows[0] ?? null;
+    } catch (err) {
+      console.error("[KLYQO] Postgres getGameBySlug failed, using fallback:", err);
+    }
   }
   const store = readLocalStore();
   return store.games.find((g) => g.slug === slug) ?? null;
@@ -655,12 +663,16 @@ export async function incrementHypes(slug: string): Promise<number | null> {
 export async function getTopScores(slug: string, limit = 10): Promise<Score[]> {
   const db = getDb();
   if (db) {
-    return db
-      .select()
-      .from(scores)
-      .where(eq(scores.gameSlug, slug))
-      .orderBy(desc(scores.score), asc(scores.createdAt))
-      .limit(limit);
+    try {
+      return await db
+        .select()
+        .from(scores)
+        .where(eq(scores.gameSlug, slug))
+        .orderBy(desc(scores.score), asc(scores.createdAt))
+        .limit(limit);
+    } catch (err) {
+      console.error("[KLYQO] Postgres getTopScores failed, using fallback:", err);
+    }
   }
   const store = readLocalStore();
   return store.scores

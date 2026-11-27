@@ -4,12 +4,6 @@ import { getCleanDatabaseUrl, getDb, hasDatabaseUrl } from "@/db";
 
 export const dynamic = "force-dynamic";
 
-function sanitizeErrText(text: string): string {
-  return text
-    .replace(/postgres(ql)?:\/\/[^\s'"]+/gi, "[redacted-url]")
-    .slice(0, 140);
-}
-
 export async function GET() {
   const db = getDb();
   if (!db) {
@@ -53,10 +47,6 @@ export async function GET() {
       (cause && typeof cause.code === "string" && cause.code) ||
       (err && typeof err === "object" && "code" in err && typeof err.code === "string" && err.code) ||
       (err instanceof Error ? err.name : "DB_ERROR");
-    const rawMsg =
-      (cause && typeof cause.message === "string" && cause.message) ||
-      (err instanceof Error ? err.message : "");
-
     return NextResponse.json(
       {
         ok: false,
@@ -65,7 +55,6 @@ export async function GET() {
         urlValid,
         hostKind,
         dbCode: rawCode,
-        dbHint: sanitizeErrText(rawMsg),
         timestamp: new Date().toISOString(),
       },
       { status: 503 }
