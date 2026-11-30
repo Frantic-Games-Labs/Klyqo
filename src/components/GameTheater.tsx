@@ -67,6 +67,69 @@ export default function GameTheater({
 
   const gameSrc = resolveGameSrc(game);
 
+  const fitIframeViewport = useCallback(() => {
+    const iframe = iframeRef.current;
+    if (!iframe || isExternalGame(game)) return;
+    try {
+      const doc = iframe.contentDocument;
+      if (!doc?.documentElement) return;
+      const htmlEl = doc.documentElement;
+      htmlEl.style.zoom = "";
+      const cw = iframe.clientWidth;
+      const ch = iframe.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+
+      // Measure both the root document and any full-screen internal scrollers
+      const contentW = htmlEl.scrollWidth;
+      let contentH = htmlEl.scrollHeight;
+      for (const el of doc.querySelectorAll<HTMLElement>("*")) {
+        if (el.clientHeight >= ch - 8 && el.scrollHeight > contentH) {
+          const style = doc.defaultView?.getComputedStyle(el);
+          if (style && (style.overflowY === "auto" || style.overflowY === "scroll")) {
+            contentH = el.scrollHeight;
+          }
+        }
+      }
+
+      if (contentW > cw + 2 || contentH > ch + 2) {
+        const scale = Math.max(0.55, Math.min(1, cw / contentW, ch / contentH));
+        if (scale < 0.99) {
+          htmlEl.style.zoom = scale.toFixed(4);
+        }
+      }
+    } catch {
+      // Cross-origin iframe
+    }
+  }, [game]);
+
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe) return;
+    queueMicrotask(() => {
+      try {
+        if (
+          iframe.contentDocument?.readyState === "complete" &&
+          iframe.contentDocument.location?.href !== "about:blank"
+        ) {
+          setLoaded(true);
+          fitIframeViewport();
+        }
+      } catch {
+        // Cross-origin iframe
+      }
+    });
+  }, [fitIframeViewport, gameSrc, reloadNonce]);
+
+  useEffect(() => {
+    const iframe = iframeRef.current;
+    if (!iframe || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      fitIframeViewport();
+    });
+    ro.observe(iframe);
+    return () => ro.disconnect();
+  }, [fitIframeViewport, loaded]);
+
   useEffect(() => {
     queueMicrotask(() => {
       try {
@@ -345,13 +408,15 @@ export default function GameTheater({
         <div className="flex flex-1 items-stretch overflow-hidden">
           {!isFullscreen && (
             <div className="hidden shrink-0 items-center justify-center px-3 py-3 xl:flex">
-              <AdSlot variant="vertical" label="Sponsored" />
+              <AdSlot variant="vertical" label="Sponsored" className="!min-h-0 h-full max-h-[600px]" />
             </div>
           )}
 
           <div
             className={`relative flex-1 overflow-hidden bg-[#08090c] ${
-              isFullscreen ? "" : "md:my-3 md:rounded-xl md:border md:border-[#27272e]"
+              isFullscreen
+                ? ""
+                : "md:my-2 [@media(min-height:760px)]:my-3 md:rounded-xl md:border md:border-[#27272e]"
             }`}
           >
             {!loaded && (
@@ -384,7 +449,11 @@ export default function GameTheater({
               ref={iframeRef}
               src={gameSrc}
               title={game.title}
-              onLoad={() => setLoaded(true)}
+              onLoad={() => {
+                setLoaded(true);
+                fitIframeViewport();
+                setTimeout(fitIframeViewport, 150);
+              }}
               allow="fullscreen; autoplay; gamepad"
               sandbox={
                 isExternalGame(game)
@@ -455,13 +524,13 @@ export default function GameTheater({
 
           {!isFullscreen && (
             <div className="hidden shrink-0 items-center justify-center px-3 py-3 xl:flex">
-              <AdSlot variant="vertical" label="Sponsored" />
+              <AdSlot variant="vertical" label="Sponsored" className="!min-h-0 h-full max-h-[600px]" />
             </div>
           )}
         </div>
 
         {!isFullscreen && (
-          <div className="hidden shrink-0 items-center justify-center border-t border-[#27272e] bg-[#09090b] px-4 py-2.5 md:flex">
+          <div className="hidden shrink-0 items-center justify-center border-t border-[#27272e] bg-[#09090b] px-4 py-2.5 [@media(min-width:768px)_and_(min-height:760px)]:flex">
             <AdSlot variant="horizontal" label="Sponsored" />
           </div>
         )}

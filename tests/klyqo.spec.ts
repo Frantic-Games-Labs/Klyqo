@@ -60,6 +60,27 @@ test("game detail, standalone player, and 404 routes work", async ({ page }) => 
   await page.goto("/play/dead-pixel");
   await expect(page.locator('iframe[title="Dead Pixel"]')).toBeVisible();
 
+  // Verify standalone & new-tab viewport fit for RAGE Maze and Co-op Troll on compact laptop dimensions
+  await page.setViewportSize({ width: 1366, height: 660 });
+  await page.goto("/games/rage-maze/index.html");
+  await expect(page.getByRole("button", { name: /ENTER THE MAZE/i })).toBeVisible();
+  const rageOverflow = await page.evaluate(() => {
+    const enterBtn = document.querySelector("button");
+    const rect = enterBtn ? enterBtn.getBoundingClientRect() : null;
+    const scrollables = [...document.querySelectorAll("*")].filter((el) => {
+      const cs = getComputedStyle(el);
+      return (cs.overflowY === "auto" || cs.overflowY === "scroll") && el.scrollHeight > el.clientHeight + 2;
+    }).length;
+    return { scrollables, btnTop: rect?.top ?? -1, btnBottom: rect?.bottom ?? 9999, vh: window.innerHeight };
+  });
+  expect(rageOverflow.scrollables).toBe(0);
+  expect(rageOverflow.btnTop).toBeGreaterThanOrEqual(0);
+  expect(rageOverflow.btnBottom).toBeLessThanOrEqual(rageOverflow.vh);
+
+  await page.goto("/games/co-op-troll/index.html");
+  const coopHasCanvasOrRoot = await page.evaluate(() => Boolean(document.getElementById("root")?.children.length));
+  expect(coopHasCanvasOrRoot).toBe(true);
+
   const res404 = await page.goto("/games/non-existent-slug-xyz");
   expect(res404?.status()).toBe(404);
   await expect(page.getByText("Cartridge not found")).toBeVisible();
