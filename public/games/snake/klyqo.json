@@ -1,0 +1,13 @@
+{
+  "title": "Snake ’97",
+  "tagline": "One more bite. One more round.",
+  "description": "A crisp tribute to the pocket classic. Chain consecutive pickups for speed combos, toggle wrap-around walls, and play seamlessly with keyboard or mobile swipe.",
+  "category": "Arcade",
+  "coverUrl": "/images/snake-cover.svg",
+  "controls": "WASD / Arrow keys · Swipe on touch · Space to pause",
+  "accent": "#d4fb54",
+  "accent2": "#769333",
+  "glyph": "S",
+  "featured": true,
+  "sortOrder": 1
+}

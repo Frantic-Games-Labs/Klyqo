@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Game, Score } from "@/db/schema";
 import AdSlot from "@/components/AdSlot";
+import { normalizePlayableUrl } from "@/lib/game-validation";
 
 interface GameTheaterProps {
   game: Game;
@@ -22,9 +23,17 @@ interface GameTheaterProps {
   standalone?: boolean;
 }
 
+export function isExternalGame(game: Game): boolean {
+  return (
+    game.source === "external" ||
+    game.source === "embed" ||
+    Boolean(game.url && /^https?:\/\//i.test(game.url.trim()))
+  );
+}
+
 export function resolveGameSrc(game: Game): string {
-  if (game.source === "external" && game.url) {
-    return game.url;
+  if (isExternalGame(game) && game.url) {
+    return normalizePlayableUrl(game.url);
   }
   if (game.url && game.url.startsWith("/")) {
     return game.url;
@@ -209,7 +218,7 @@ export default function GameTheater({
       ref={containerRef}
       className={
         standalone
-          ? "flex min-h-screen flex-col bg-[#0a0b0e]"
+          ? "flex h-screen flex-col bg-[#0a0b0e]"
           : "fixed inset-0 z-50 flex flex-col bg-[#0a0b0e]/96 backdrop-blur-xl"
       }
     >
@@ -378,7 +387,7 @@ export default function GameTheater({
               onLoad={() => setLoaded(true)}
               allow="fullscreen; autoplay; gamepad"
               sandbox={
-                game.source === "external"
+                isExternalGame(game)
                   ? "allow-scripts allow-same-origin allow-pointer-lock allow-popups allow-forms"
                   : undefined
               }

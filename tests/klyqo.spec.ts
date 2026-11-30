@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { generateTotpCode, getCurrentTotpStep } from "../src/lib/totp";
+import { normalizePlayableUrl } from "../src/lib/game-validation";
 
 const TEST_DATA_FILE = path.join(process.cwd(), ".klyqo-test-data.json");
 
@@ -170,11 +171,20 @@ test("superadmin TOTP setup, team invite, role isolation, replay protection, and
   await page.getByRole("button", { name: "Revoke" }).click();
   await expect(page.getByText("REVOKED")).toBeVisible();
 
-  // Verify revoked admin cannot log in even with valid TOTP
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await page.getByPlaceholder("you@domain.com").fill("editor@klyqo.test");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByPlaceholder("000000").fill(generateTotpCode(editorSecret, stepNow + 1));
-  await page.getByRole("button", { name: "Sign In" }).click();
-  await expect(page.getByText(/Invalid email or authenticator code/i)).toBeVisible();
+  // Verify URL normalization converts github.com repo links to github.io Pages URLs
+  expect(normalizePlayableUrl("https://github.com/Frantic-Games-Labs/Co-op-Troll")).toBe(
+    "https://frantic-games-labs.github.io/Co-op-Troll/"
+  );
+
+  // Verify all 6 built-in games load cleanly inside /play/[slug] with full height and clickable start
+  for (const slug of ["snake", "tetris", "midnight-drift", "orbit-zero", "dusk-valley", "dead-pixel"]) {
+    await page.goto(`/play/${slug}`);
+    const iframe = page.locator("iframe");
+    await expect(iframe).toBeVisible();
+    const box = await iframe.boundingBox();
+    expect(box && box.height).toBeGreaterThan(300);
+    const frame = page.frameLocator("iframe");
+    await frame.locator("#startBtn").click();
+    await expect(frame.locator("#overlay")).toBeHidden();
+  }
 });

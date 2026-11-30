@@ -950,7 +950,7 @@ export default function AdminStudio({ gate }: { gate: string }) {
             {source === "external" ? (
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-[var(--muted)]">
-                  Game URL (https://...) *
+                  Game URL (GitHub Pages or any https:// embeddable URL) *
                 </label>
                 <input
                   type="url"
@@ -960,6 +960,9 @@ export default function AdminStudio({ gate }: { gate: string }) {
                   placeholder="https://frantic-games-labs.github.io/your-game/"
                   className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 font-mono text-sm focus:border-[var(--brand)] focus:outline-none"
                 />
+                <p className="mt-1 text-[11px] text-[var(--muted)]">
+                  If you paste a github.com repo link, KLYQO automatically converts it to its GitHub Pages URL.
+                </p>
               </div>
             ) : (
               <div className="sm:col-span-2">

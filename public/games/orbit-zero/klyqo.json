@@ -1,0 +1,13 @@
+{
+  "title": "Orbit Zero",
+  "tagline": "Out of orbit. Into the unknown.",
+  "description": "Pilot a thruster pod around a collapsing gravitational core. Slingshot through asteroid belts, harvest energy cells, and survive escalating solar flares.",
+  "category": "Action",
+  "coverUrl": "/images/orbit-zero-cover.svg",
+  "controls": "WASD / Arrows Thrust · Space Pulse Shield · Mouse Aim",
+  "accent": "#fbbf24",
+  "accent2": "#92400e",
+  "glyph": "O",
+  "featured": false,
+  "sortOrder": 4
+}

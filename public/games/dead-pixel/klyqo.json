@@ -1,0 +1,13 @@
+{
+  "title": "Dead Pixel",
+  "tagline": "Small hero. Very big problems.",
+  "description": "A rogue pixel trapped inside a malfunctioning display. Dash through sweeping scanline lasers, collect phosphor shards, and survive the overclock.",
+  "category": "Action",
+  "coverUrl": "/images/dead-pixel-cover.svg",
+  "controls": "WASD / Arrows Move · Space / Click Phase Dash",
+  "accent": "#fb7185",
+  "accent2": "#9f1239",
+  "glyph": "X",
+  "featured": false,
+  "sortOrder": 6
+}

@@ -1,0 +1,13 @@
+{
+  "title": "Dusk Valley",
+  "tagline": "Take the scenic way out.",
+  "description": "Glide through dusk-lit mountain canyons, riding warm updrafts and threading wind-gates to chain effortless momentum across the valley.",
+  "category": "Adventure",
+  "coverUrl": "/images/dusk-valley-cover.svg",
+  "controls": "Hold Space / Click / Touch to Dive · Release to Climb",
+  "accent": "#34d399",
+  "accent2": "#065f46",
+  "glyph": "D",
+  "featured": false,
+  "sortOrder": 5
+}

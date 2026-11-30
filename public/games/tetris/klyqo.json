@@ -1,0 +1,13 @@
+{
+  "title": "Blockfall",
+  "tagline": "Less thinking. More fitting in.",
+  "description": "Tactile falling-block puzzle with ghost piece projection, hold slot, next-3 queue, wall kicks, and synthesized line-clear audio.",
+  "category": "Puzzle",
+  "coverUrl": "/images/tetris-cover.svg",
+  "controls": "← → Move · ↑ Rotate · Space Hard Drop · C Hold · P Pause",
+  "accent": "#38bdf8",
+  "accent2": "#0369a1",
+  "glyph": "B",
+  "featured": true,
+  "sortOrder": 2
+}

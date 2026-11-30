@@ -14,7 +14,11 @@ import {
   type Subscriber,
 } from "@/db/schema";
 import { seedGames } from "@/lib/seed-games";
-import { validateAndNormalizeGame, type NormalizedGameInput } from "@/lib/game-validation";
+import {
+  normalizePlayableUrl,
+  validateAndNormalizeGame,
+  type NormalizedGameInput,
+} from "@/lib/game-validation";
 
 export function getSuperadminEmail(): string {
   return (process.env.SUPERADMIN_EMAIL?.trim() || "ranaharshit633@gmail.com").toLowerCase();
@@ -248,13 +252,13 @@ async function ensurePgSeeded(): Promise<void> {
       `);
     }
 
-    const v2Migration = await db
+    const v3Migration = await db
       .select({ name: appMigrations.name })
       .from(appMigrations)
-      .where(eq(appMigrations.name, "klyqo_v2_playable_six"))
+      .where(eq(appMigrations.name, "klyqo_v3_restore_covers_and_fix_urls"))
       .limit(1);
 
-    if (v2Migration.length === 0) {
+    if (v3Migration.length === 0) {
       for (const sg of seedGames) {
         await db
           .insert(games)
@@ -275,9 +279,24 @@ async function ensurePgSeeded(): Promise<void> {
             },
           });
       }
+
+      // Normalize any legacy "embed" source or github.com repo URLs in existing rows
+      const existingRows = await db.select().from(games);
+      for (const row of existingRows) {
+        if (row.url && /^https?:\/\//i.test(row.url)) {
+          const normalized = normalizePlayableUrl(row.url);
+          if (normalized !== row.url || row.source === "embed") {
+            await db
+              .update(games)
+              .set({ source: "external", url: normalized })
+              .where(eq(games.id, row.id));
+          }
+        }
+      }
+
       await db
         .insert(appMigrations)
-        .values({ name: "klyqo_v2_playable_six" })
+        .values({ name: "klyqo_v3_restore_covers_and_fix_urls" })
         .onConflictDoNothing();
     }
 
@@ -590,7 +609,8 @@ export async function syncDropInGames(): Promise<{
     return { discovered: 0, created: 0, updated: 0 };
   }
   const entries = fs.readdirSync(gamesDir, { withFileTypes: true });
-  const items: Array<Record<string, unknown>> = [];
+  const withManifest: Array<Record<string, unknown>> = [];
+  const withoutManifest: Array<Record<string, unknown>> = [];
 
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
@@ -599,28 +619,36 @@ export async function syncDropInGames(): Promise<{
     const manifestPath = path.join(folder, "klyqo.json");
     if (!fs.existsSync(indexPath) && !fs.existsSync(manifestPath)) continue;
 
-    let manifest: Record<string, unknown> = {};
     if (fs.existsSync(manifestPath)) {
+      let manifest: Record<string, unknown> = {};
       try {
         manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
       } catch {
         manifest = {};
       }
+      withManifest.push({
+        slug: entry.name,
+        title: manifest.title ?? entry.name.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        source: "local",
+        status: "live",
+        ...manifest,
+      });
+    } else {
+      withoutManifest.push({
+        slug: entry.name,
+        title: entry.name.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        source: "local",
+        status: "live",
+      });
     }
-    items.push({
-      slug: entry.name,
-      title: manifest.title ?? entry.name.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-      source: "local",
-      status: "live",
-      ...manifest,
-    });
   }
 
-  const summary = await bulkImportGames(items, "upsert");
+  const resA = await bulkImportGames(withManifest, "upsert");
+  const resB = await bulkImportGames(withoutManifest, "skip_duplicates");
   return {
-    discovered: items.length,
-    created: summary.created,
-    updated: summary.updated,
+    discovered: withManifest.length + withoutManifest.length,
+    created: resA.created + resB.created,
+    updated: resA.updated + resB.updated,
   };
 }
 

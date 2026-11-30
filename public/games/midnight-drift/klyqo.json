@@ -1,0 +1,13 @@
+{
+  "title": "Midnight Drift",
+  "tagline": "The city sleeps. You don’t.",
+  "description": "Top-down night-highway drift racer. Thread through oncoming traffic, hold long drifts around sweepers to build your multiplier, and trigger nitro on straightaways.",
+  "category": "Racing",
+  "coverUrl": "/images/midnight-drift-cover.svg",
+  "controls": "← → or A/D Steer · ↑/W Accelerate · Shift/Space Drift & Nitro",
+  "accent": "#ff6b4a",
+  "accent2": "#9a3412",
+  "glyph": "M",
+  "featured": true,
+  "sortOrder": 3
+}

@@ -45,6 +45,25 @@ export function isValidHttpUrl(value: string): boolean {
   }
 }
 
+/** Converts https://github.com/<owner>/<repo> into https://<owner>.github.io/<repo>/ for iframe play */
+export function normalizePlayableUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const u = new URL(trimmed);
+    if (u.hostname.toLowerCase() === "github.com") {
+      const parts = u.pathname.split("/").filter(Boolean);
+      if (parts.length >= 2) {
+        const owner = parts[0].toLowerCase();
+        const repo = parts[1].replace(/\.git$/i, "");
+        return `https://${owner}.github.io/${repo}/`;
+      }
+    }
+  } catch {
+    // Keep original if unparseable
+  }
+  return trimmed;
+}
+
 export interface NormalizedGameInput {
   slug: string;
   title: string;
@@ -81,11 +100,15 @@ export function validateAndNormalizeGame(
     return { ok: false, error: "Could not derive a valid URL slug." };
   }
 
-  const source = raw.source === "external" || (typeof raw.url === "string" && raw.url.trim().startsWith("http"))
-    ? "external"
-    : "local";
+  const source =
+    raw.source === "external" ||
+    raw.source === "embed" ||
+    (typeof raw.url === "string" && /^https?:\/\//i.test(raw.url.trim()))
+      ? "external"
+      : "local";
 
-  const url = typeof raw.url === "string" && raw.url.trim() ? raw.url.trim() : null;
+  const rawUrl = typeof raw.url === "string" && raw.url.trim() ? raw.url.trim() : null;
+  const url = source === "external" && rawUrl ? normalizePlayableUrl(rawUrl) : rawUrl;
   if (source === "external" && (!url || !isValidHttpUrl(url))) {
     return { ok: false, error: `External game "${title}" requires a valid http(s) URL.` };
   }

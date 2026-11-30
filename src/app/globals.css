@@ -2,6 +2,9 @@
 
 :root,
 [data-theme="dark"] {
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --bg: #09090b;
   --surface: #121215;
   --surface-2: #1c1c21;
