@@ -60,6 +60,14 @@ test("game detail, standalone player, and 404 routes work", async ({ page }) => 
   await page.goto("/play/dead-pixel");
   await expect(page.locator('iframe[title="Dead Pixel"]')).toBeVisible();
 
+  // Verify fullscreen auto-hiding taskbar header behavior
+  await page.getByRole("button", { name: "Toggle fullscreen" }).click();
+  const header = page.getByTestId("theater-header");
+  await expect(header).toHaveClass(/opacity-0/);
+  await page.mouse.move(600, 4);
+  await expect(header).toHaveClass(/opacity-100/);
+  await page.getByRole("button", { name: "Toggle fullscreen" }).click();
+
   // Verify standalone & new-tab viewport fit for RAGE Maze and Co-op Troll on compact laptop dimensions
   await page.setViewportSize({ width: 1366, height: 660 });
   await page.goto("/games/rage-maze/index.html");

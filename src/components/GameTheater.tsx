@@ -55,6 +55,9 @@ export default function GameTheater({
   const [loaded, setLoaded] = useState(false);
   const [slowWarning, setSlowWarning] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fsHeaderVisible, setFsHeaderVisible] = useState(true);
+  const fsHeaderHoveredRef = useRef(false);
+  const fsHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showControls, setShowControls] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [hypes, setHypes] = useState(game.hypes);
@@ -254,6 +257,30 @@ export default function GameTheater({
     }
   };
 
+  const clearFsHideTimer = useCallback(() => {
+    if (fsHideTimerRef.current) {
+      clearTimeout(fsHideTimerRef.current);
+      fsHideTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleFsHide = useCallback(
+    (delayMs = 400) => {
+      clearFsHideTimer();
+      fsHideTimerRef.current = setTimeout(() => {
+        if (!fsHeaderHoveredRef.current) {
+          setFsHeaderVisible(false);
+        }
+      }, delayMs);
+    },
+    [clearFsHideTimer]
+  );
+
+  const revealFsHeader = useCallback(() => {
+    clearFsHideTimer();
+    setFsHeaderVisible(true);
+  }, [clearFsHideTimer]);
+
   const toggleFullscreen = async () => {
     if (!containerRef.current) return;
     try {
@@ -273,20 +300,102 @@ export default function GameTheater({
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
 
+  useEffect(() => {
+    clearFsHideTimer();
+    if (!isFullscreen) {
+      fsHeaderHoveredRef.current = false;
+      queueMicrotask(() => setFsHeaderVisible(true));
+      return;
+    }
+    queueMicrotask(() => setFsHeaderVisible(true));
+    if (!showControls && !showLeaderboard) {
+      scheduleFsHide(1100);
+    }
+    return clearFsHideTimer;
+  }, [isFullscreen, showControls, showLeaderboard, clearFsHideTimer, scheduleFsHide]);
+
+  // Also listen inside same-origin iframe so moving cursor to top edge from within a game reveals the bar
+  useEffect(() => {
+    if (!isFullscreen || isExternalGame(game)) return;
+    const iframe = iframeRef.current;
+    let doc: Document | null = null;
+    try {
+      doc = iframe?.contentDocument ?? null;
+    } catch {
+      return;
+    }
+    if (!doc) return;
+
+    const onFrameMove = (e: MouseEvent) => {
+      if (e.clientY <= 14) {
+        revealFsHeader();
+      } else if (e.clientY > 80 && !fsHeaderHoveredRef.current && !showControls && !showLeaderboard) {
+        scheduleFsHide(350);
+      }
+    };
+    doc.addEventListener("mousemove", onFrameMove);
+    return () => {
+      try {
+        doc?.removeEventListener("mousemove", onFrameMove);
+      } catch {}
+    };
+  }, [isFullscreen, loaded, game, showControls, showLeaderboard, revealFsHeader, scheduleFsHide]);
+
   const mm = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
   const ss = String(elapsedSec % 60).padStart(2, "0");
 
   return (
     <div
       ref={containerRef}
+      onMouseMove={(e) => {
+        if (!isFullscreen) return;
+        const top = containerRef.current?.getBoundingClientRect().top ?? 0;
+        if (e.clientY - top <= 14) {
+          revealFsHeader();
+        }
+      }}
       className={
         standalone
-          ? "flex h-screen flex-col bg-[#0a0b0e]"
+          ? "relative flex h-screen flex-col bg-[#0a0b0e]"
           : "fixed inset-0 z-50 flex flex-col bg-[#0a0b0e]/96 backdrop-blur-xl"
       }
     >
+      {/* Top-edge taskbar sensor strip in fullscreen */}
+      {isFullscreen && !fsHeaderVisible && !showControls && !showLeaderboard && (
+        <div
+          aria-hidden="true"
+          data-testid="fs-top-sensor"
+          onMouseEnter={revealFsHeader}
+          onMouseMove={revealFsHeader}
+          className="absolute inset-x-0 top-0 z-30 h-3.5"
+        />
+      )}
+
       {/* Top Bezel HUD */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272e] bg-[#121215] px-4 py-2.5">
+      <div
+        data-testid="theater-header"
+        onMouseEnter={() => {
+          if (!isFullscreen) return;
+          fsHeaderHoveredRef.current = true;
+          revealFsHeader();
+        }}
+        onMouseLeave={() => {
+          if (!isFullscreen) return;
+          fsHeaderHoveredRef.current = false;
+          if (!showControls && !showLeaderboard) {
+            scheduleFsHide(350);
+          }
+        }}
+        className={`fs-hud-bar flex flex-wrap items-center justify-between gap-3 border-b border-[#27272e] px-4 py-2.5 ${
+          isFullscreen
+            ? `absolute inset-x-0 top-0 z-40 bg-[#121215]/95 shadow-2xl backdrop-blur-md ${
+                fsHeaderVisible || showControls || showLeaderboard
+                  ? "pointer-events-auto translate-y-0 opacity-100"
+                  : "pointer-events-none -translate-y-full opacity-0"
+              }`
+            : "relative bg-[#121215]"
+        }`}
+      >
         <div className="flex items-center gap-3">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e11d48] font-mono text-sm font-bold text-white">
             {game.glyph}
@@ -464,7 +573,11 @@ export default function GameTheater({
             />
 
             {showControls && (
-              <div className="absolute right-4 top-4 z-20 w-72 rounded-2xl border border-[#252936] bg-[#12141a]/95 p-4 shadow-2xl backdrop-blur-md">
+              <div
+                className={`absolute right-4 z-20 w-72 rounded-2xl border border-[#252936] bg-[#12141a]/95 p-4 shadow-2xl backdrop-blur-md ${
+                  isFullscreen ? "top-16" : "top-4"
+                }`}
+              >
                 <h3 className="text-sm font-bold text-[#f5f7fa]">Controls</h3>
                 <p className="mt-1.5 font-mono text-xs leading-relaxed text-[#98a1b3]">
                   {game.controls}
@@ -491,7 +604,11 @@ export default function GameTheater({
             )}
 
             {showLeaderboard && (
-              <div className="absolute right-4 top-4 z-20 w-72 rounded-2xl border border-[#252936] bg-[#12141a]/95 p-4 shadow-2xl backdrop-blur-md">
+              <div
+                className={`absolute right-4 z-20 w-72 rounded-2xl border border-[#252936] bg-[#12141a]/95 p-4 shadow-2xl backdrop-blur-md ${
+                  isFullscreen ? "top-16" : "top-4"
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-[#f5f7fa]">Top Scores</h3>
                   <span className="font-mono text-[11px] text-[#2ee59d]">LIVE</span>

@@ -83,11 +83,22 @@
   box-shadow: var(--card-shadow);
 }
 
+.fs-hud-bar {
+  transition:
+    transform 200ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tactile-btn,
   .cartridge-card,
   body {
     transition: none !important;
     transform: none !important;
+  }
+
+  .fs-hud-bar {
+    transform: none !important;
+    transition: opacity 150ms ease !important;
   }
 }
