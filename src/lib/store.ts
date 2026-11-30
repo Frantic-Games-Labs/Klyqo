@@ -333,6 +333,56 @@ async function ensurePgSeeded(): Promise<void> {
         .onConflictDoNothing();
     }
 
+    const v4Migration = await db
+      .select({ name: appMigrations.name })
+      .from(appMigrations)
+      .where(eq(appMigrations.name, "klyqo_v4_restore_custom_games"))
+      .limit(1);
+
+    if (v4Migration.length === 0) {
+      const currentRows = await db.select().from(games);
+      for (const row of currentRows) {
+        const pointsToCoopTroll =
+          row.slug === "co-op-troll" ||
+          row.slug === "coop" ||
+          Boolean(row.url && /co-op-troll/i.test(row.url));
+        if (pointsToCoopTroll) {
+          await db
+            .update(games)
+            .set({
+              source: "local",
+              url: row.slug === "co-op-troll" ? null : "/games/co-op-troll/index.html",
+              coverUrl: row.coverUrl || "/images/co-op-troll-cover.svg",
+              tagline: row.tagline || "One team. Zero trust.",
+              description:
+                row.description ||
+                "Co-op platforming with mischievous traps built to test teamwork and friendships.",
+              glyph: row.glyph === "K" ? "C" : row.glyph,
+            })
+            .where(eq(games.id, row.id));
+        } else if (row.slug === "rage-maze") {
+          await db
+            .update(games)
+            .set({
+              source: "local",
+              url: null,
+              coverUrl: row.coverUrl || "/images/rage-maze-cover.svg",
+              tagline: row.tagline || "Trust nothing. Find the exit.",
+              description:
+                row.description ||
+                "A 3D rage-bait maze built to test your patience and instincts.",
+              glyph: row.glyph === "K" ? "R" : row.glyph,
+            })
+            .where(eq(games.id, row.id));
+        }
+      }
+
+      await db
+        .insert(appMigrations)
+        .values({ name: "klyqo_v4_restore_custom_games" })
+        .onConflictDoNothing();
+    }
+
     const saEmail = getSuperadminEmail();
     const existingSa = await db
       .select({ id: adminUsers.id })

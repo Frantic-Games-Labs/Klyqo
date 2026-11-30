@@ -1,0 +1,13 @@
+{
+  "title": "Co-op Troll",
+  "tagline": "One team. Zero trust.",
+  "description": "Co-op platforming with mischievous traps built to test teamwork and friendships.",
+  "category": "Arcade",
+  "coverUrl": "/images/co-op-troll-cover.svg",
+  "controls": "WASD / Arrow keys",
+  "accent": "#e11d48",
+  "accent2": "#769333",
+  "glyph": "C",
+  "featured": false,
+  "sortOrder": 8
+}

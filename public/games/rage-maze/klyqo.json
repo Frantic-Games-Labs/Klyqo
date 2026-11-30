@@ -3,6 +3,7 @@
   "tagline": "Trust nothing. Find the exit.",
   "description": "A 3D rage-bait maze built to test your patience and instincts.",
   "category": "Adventure",
+  "coverUrl": "/images/rage-maze-cover.svg",
   "controls": "Arrow keys / WASD",
   "accent": "#d4f76b",
   "accent2": "#769333",
