@@ -10,12 +10,14 @@ import {
   FolderSync,
   KeyRound,
   LogOut,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
   Trash2,
   Upload,
   UserPlus,
+  X,
 } from "lucide-react";
 import type { Game } from "@/db/schema";
 import Navbar from "@/components/Navbar";
@@ -109,6 +111,24 @@ export default function AdminStudio({ gate }: { gate: string }) {
   const [zipFile, setZipFile] = useState<File | null>(null);
   const [savingSingle, setSavingSingle] = useState(false);
 
+  // Edit game modal state
+  const [editGame, setEditGame] = useState<Game | null>(null);
+  const [editForm, setEditForm] = useState<{
+    title: string;
+    tagline: string;
+    description: string;
+    category: string;
+    coverUrl: string;
+    controls: string;
+    accent: string;
+    glyph: string;
+    url: string;
+    status: "live" | "soon";
+    featured: boolean;
+    sortOrder: number;
+  } | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+
   // Bulk import state
   const [bulkRaw, setBulkRaw] = useState(SAMPLE_JSON);
   const [bulkMode, setBulkMode] = useState<"upsert" | "skip_duplicates">("upsert");
@@ -124,6 +144,52 @@ export default function AdminStudio({ gate }: { gate: string }) {
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(""), 4500);
+  };
+
+  const openEdit = (g: Game) => {
+    setEditGame(g);
+    setEditForm({
+      title: g.title,
+      tagline: g.tagline ?? "",
+      description: g.description ?? "",
+      category: g.category ?? "Arcade",
+      coverUrl: g.coverUrl ?? "",
+      controls: g.controls ?? "",
+      accent: g.accent ?? "#e11d48",
+      glyph: g.glyph ?? "",
+      url: g.url ?? "",
+      status: (g.status as "live" | "soon") ?? "live",
+      featured: g.featured ?? false,
+      sortOrder: g.sortOrder ?? 0,
+    });
+  };
+
+  const closeEdit = () => {
+    setEditGame(null);
+    setEditForm(null);
+  };
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editGame || !editForm) return;
+    setEditSaving(true);
+    try {
+      const res = await fetch(`/api/admin/games/${editGame.slug}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error ?? "Failed to save changes.");
+        return;
+      }
+      notify(`"${editForm.title}" updated!`);
+      closeEdit();
+      await loadGames();
+    } finally {
+      setEditSaving(false);
+    }
   };
 
   const loadGames = useCallback(async () => {
@@ -876,12 +942,23 @@ export default function AdminStudio({ gate }: { gate: string }) {
                       </td>
                       <td className="p-3 font-mono">{g.plays.toLocaleString()}</td>
                       <td className="p-3 text-right">
-                        <Link
-                          href={`/play/${g.slug}`}
-                          className="font-mono text-[var(--brand)] hover:underline"
-                        >
-                          Play →
-                        </Link>
+                        <div className="flex items-center justify-end gap-3">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(g)}
+                            className="inline-flex items-center gap-1 font-mono text-[var(--muted)] hover:text-[var(--brand)] transition-colors"
+                            title="Edit game"
+                          >
+                            <Pencil className="h-3 w-3" />
+                            Edit
+                          </button>
+                          <Link
+                            href={`/play/${g.slug}`}
+                            className="font-mono text-[var(--brand)] hover:underline"
+                          >
+                            Play →
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -1275,6 +1352,211 @@ export default function AdminStudio({ gate }: { gate: string }) {
           </div>
         )}
       </main>
+
+      {/* ── Edit Game Modal ───────────────────────────────────────────── */}
+      {editGame && editForm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeEdit();
+          }}
+        >
+          <div className="relative w-full max-w-2xl rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl overflow-y-auto max-h-[90vh]">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+              <div>
+                <h2 className="text-base font-bold">Edit Game</h2>
+                <p className="font-mono text-[11px] text-[var(--muted)] mt-0.5">/{editGame.slug}</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeEdit}
+                className="rounded-lg p-1.5 text-[var(--muted)] hover:text-[var(--text)] hover:bg-[var(--surface-2)] transition-colors"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleEditSave} className="grid gap-4 p-6 sm:grid-cols-2">
+              {/* Title */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[var(--muted)]">Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.title}
+                  onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Tagline */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[var(--muted)]">Tagline</label>
+                <input
+                  type="text"
+                  value={editForm.tagline}
+                  onChange={(e) => setEditForm({ ...editForm, tagline: e.target.value })}
+                  placeholder="One-line hook shown on the card"
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Cover URL */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[var(--muted)]">Cover URL</label>
+                <input
+                  type="text"
+                  value={editForm.coverUrl}
+                  onChange={(e) => setEditForm({ ...editForm, coverUrl: e.target.value })}
+                  placeholder="/images/my-game-cover.svg or https://…"
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Game URL */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[var(--muted)]">Game URL</label>
+                <input
+                  type="text"
+                  value={editForm.url}
+                  onChange={(e) => setEditForm({ ...editForm, url: e.target.value })}
+                  placeholder="/games/my-game/index.html or https://…"
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Category */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Category</label>
+                <select
+                  value={editForm.category}
+                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Status */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Status</label>
+                <select
+                  value={editForm.status}
+                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value as "live" | "soon" })}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                >
+                  <option value="live">Live</option>
+                  <option value="soon">Coming Soon</option>
+                </select>
+              </div>
+
+              {/* Controls */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Controls</label>
+                <input
+                  type="text"
+                  value={editForm.controls}
+                  onChange={(e) => setEditForm({ ...editForm, controls: e.target.value })}
+                  placeholder="WASD / Mouse"
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Accent color */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Accent Color</label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="color"
+                    value={editForm.accent}
+                    onChange={(e) => setEditForm({ ...editForm, accent: e.target.value })}
+                    className="h-10 w-12 cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1"
+                  />
+                  <input
+                    type="text"
+                    value={editForm.accent}
+                    onChange={(e) => setEditForm({ ...editForm, accent: e.target.value })}
+                    placeholder="#e11d48"
+                    className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Glyph */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Glyph (1–2 chars fallback)</label>
+                <input
+                  type="text"
+                  maxLength={2}
+                  value={editForm.glyph}
+                  onChange={(e) => setEditForm({ ...editForm, glyph: e.target.value })}
+                  placeholder="K"
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Sort Order */}
+              <div>
+                <label className="block text-xs font-semibold text-[var(--muted)]">Sort Order</label>
+                <input
+                  type="number"
+                  value={editForm.sortOrder}
+                  onChange={(e) => setEditForm({ ...editForm, sortOrder: parseInt(e.target.value, 10) || 0 })}
+                  className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Featured */}
+              <div className="flex items-center gap-3 sm:col-span-2">
+                <input
+                  id="edit-featured"
+                  type="checkbox"
+                  checked={editForm.featured}
+                  onChange={(e) => setEditForm({ ...editForm, featured: e.target.checked })}
+                  className="h-4 w-4 cursor-pointer accent-[var(--brand)]"
+                />
+                <label htmlFor="edit-featured" className="text-xs font-semibold text-[var(--muted)] cursor-pointer">
+                  Featured (shown at top of homepage)
+                </label>
+              </div>
+
+              {/* Description */}
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-[var(--muted)]">Description</label>
+                <textarea
+                  rows={3}
+                  value={editForm.description}
+                  onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
+                  placeholder="Longer description shown on the game page"
+                  className="mt-1.5 w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--text)] focus:border-[var(--brand)] focus:outline-none"
+                />
+              </div>
+
+              {/* Footer buttons */}
+              <div className="flex items-center justify-end gap-3 sm:col-span-2 border-t border-[var(--border)] pt-4 mt-2">
+                <button
+                  type="button"
+                  onClick={closeEdit}
+                  className="tactile-btn rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-5 py-2.5 text-xs font-semibold hover:border-[var(--brand)]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="tactile-btn rounded-xl bg-[var(--brand)] px-5 py-2.5 text-xs font-bold text-white hover:bg-[var(--brand-hover)] disabled:opacity-60"
+                >
+                  {editSaving ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
