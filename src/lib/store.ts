@@ -154,6 +154,39 @@ function writeLocalStore(data: LocalStoreData): void {
 
 let pgSeeded = false;
 let pgSeedPromise: Promise<void> | null = null;
+let lastPgError: { op: string; code: string; reason: string; at: string } | null = null;
+
+function sanitizePgMessage(msg: string): string {
+  return msg
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-url]")
+    .replace(/\S+@\S+/g, "[redacted]")
+    .slice(0, 140);
+}
+
+function recordPgError(op: string, err: unknown): void {
+  const errObj = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
+  const cause =
+    errObj && errObj.cause && typeof errObj.cause === "object"
+      ? (errObj.cause as Record<string, unknown>)
+      : null;
+  const code =
+    (cause && typeof cause.code === "string" && cause.code) ||
+    (errObj && typeof errObj.code === "string" && errObj.code) ||
+    (err instanceof Error ? err.name : "DB_ERROR");
+  const rawMsg =
+    (cause && typeof cause.message === "string" && cause.message) ||
+    (err instanceof Error ? err.message : String(err));
+  lastPgError = {
+    op,
+    code,
+    reason: sanitizePgMessage(rawMsg),
+    at: new Date().toISOString(),
+  };
+}
+
+export function getLastPgError() {
+  return lastPgError;
+}
 
 async function ensurePgSeeded(): Promise<void> {
   const db = getDb();
@@ -380,11 +413,18 @@ export async function queryGames(opts: GameQueryOptions = {}): Promise<{
               ? [desc(games.createdAt), desc(games.id)]
               : [desc(games.featured), asc(games.sortOrder), asc(games.id)];
 
-      const [rows, countRows, catRows] = await Promise.all([
-        db.select().from(games).where(whereClause).orderBy(...orderBy).limit(limit).offset(offset),
-        db.select({ count: sql<number>`count(*)::int` }).from(games).where(whereClause),
-        db.selectDistinct({ category: games.category }).from(games),
-      ]);
+      const rows = await db
+        .select()
+        .from(games)
+        .where(whereClause)
+        .orderBy(...orderBy)
+        .limit(limit)
+        .offset(offset);
+      const countRows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(games)
+        .where(whereClause);
+      const catRows = await db.selectDistinct({ category: games.category }).from(games);
 
       return {
         games: rows,
@@ -392,6 +432,7 @@ export async function queryGames(opts: GameQueryOptions = {}): Promise<{
         categories: catRows.map((c) => c.category).sort(),
       };
     } catch (err) {
+      recordPgError("queryGames", err);
       console.error("[KLYQO] Postgres queryGames failed, serving fallback catalog:", err);
     }
   }
@@ -433,6 +474,7 @@ export async function getGameBySlug(slug: string): Promise<Game | null> {
       const rows = await db.select().from(games).where(eq(games.slug, slug)).limit(1);
       return rows[0] ?? null;
     } catch (err) {
+      recordPgError("getGameBySlug", err);
       console.error("[KLYQO] Postgres getGameBySlug failed, using fallback:", err);
     }
   }
@@ -699,6 +741,7 @@ export async function getTopScores(slug: string, limit = 10): Promise<Score[]> {
         .orderBy(desc(scores.score), asc(scores.createdAt))
         .limit(limit);
     } catch (err) {
+      recordPgError("getTopScores", err);
       console.error("[KLYQO] Postgres getTopScores failed, using fallback:", err);
     }
   }

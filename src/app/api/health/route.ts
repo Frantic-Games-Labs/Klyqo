@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 import { getCleanDatabaseUrl, getDb, hasDatabaseUrl } from "@/db";
+import { getLastPgError, queryGames } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +18,11 @@ export async function GET() {
 
   let urlValid = false;
   let hostKind = "unknown";
+  let dbPort: string | null = null;
   try {
     const u = new URL(getCleanDatabaseUrl());
     urlValid = true;
+    dbPort = u.port || "5432";
     hostKind = u.hostname.includes("supabase")
       ? "supabase"
       : u.hostname.includes("neon")
@@ -33,11 +36,16 @@ export async function GET() {
 
   try {
     await db.execute(sql`SELECT 1`);
+    const catalog = await queryGames({ limit: 1 });
+    const pgErr = getLastPgError();
     return NextResponse.json({
-      ok: true,
+      ok: !pgErr,
       storage: "postgres",
       dbOk: true,
       hostKind,
+      dbPort,
+      catalogTotal: catalog.total,
+      lastPgError: pgErr,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
@@ -47,6 +55,9 @@ export async function GET() {
       (cause && typeof cause.code === "string" && cause.code) ||
       (err && typeof err === "object" && "code" in err && typeof err.code === "string" && err.code) ||
       (err instanceof Error ? err.name : "DB_ERROR");
+    const rawMsg =
+      (cause && typeof cause.message === "string" && cause.message) ||
+      (err instanceof Error ? err.message : String(err));
     return NextResponse.json(
       {
         ok: false,
@@ -54,7 +65,9 @@ export async function GET() {
         dbOk: false,
         urlValid,
         hostKind,
+        dbPort,
         dbCode: rawCode,
+        dbReason: rawMsg.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted]").replace(/\S+@\S+/g, "[redacted]").slice(0, 140),
         timestamp: new Date().toISOString(),
       },
       { status: 503 }

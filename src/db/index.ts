@@ -34,9 +34,10 @@ export function getDb() {
   if (!globalForDb.__klyqoPgPool || globalForDb.__klyqoPgUrl !== connStr) {
     globalForDb.__klyqoPgPool = new Pool({
       connectionString: connStr,
-      max: 2,
-      idleTimeoutMillis: 10_000,
+      max: 1,
+      idleTimeoutMillis: 3_000,
       connectionTimeoutMillis: 8_000,
+      allowExitOnIdle: true,
       ssl: shouldUseSsl(connStr),
     });
     globalForDb.__klyqoPgUrl = connStr;
