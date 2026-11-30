@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   ExternalLink,
   Flame,
+  Gamepad2,
   Info,
   Maximize2,
   Minimize2,
@@ -386,7 +388,7 @@ export default function GameTheater({
             scheduleFsHide(350);
           }
         }}
-        className={`fs-hud-bar flex flex-wrap items-center justify-between gap-3 border-b border-[#27272e] px-4 py-2.5 ${
+        className={`fs-hud-bar flex items-center justify-between gap-3 border-b border-[#27272e] px-4 py-2.5 ${
           isFullscreen
             ? `absolute inset-x-0 top-0 z-40 bg-[#121215]/95 shadow-2xl backdrop-blur-md ${
                 fsHeaderVisible || showControls || showLeaderboard
@@ -396,21 +398,31 @@ export default function GameTheater({
             : "relative bg-[#121215]"
         }`}
       >
-        <div className="flex items-center gap-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#e11d48] font-mono text-sm font-bold text-white">
-            {game.glyph}
+        {/* Left — Klyqo home link */}
+        <Link
+          href="/"
+          className="tactile-btn flex items-center gap-2 rounded-xl px-1 py-1 hover:opacity-80 transition-opacity shrink-0"
+          title="Back to Klyqo"
+        >
+          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#e11d48] text-white">
+            <Gamepad2 className="h-4 w-4" />
           </span>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-[#f5f7fa] sm:text-base">{game.title}</h2>
-              <span className="rounded-md border border-[#252936] bg-[#191c24] px-1.5 py-0.5 font-mono text-[10px] text-[#98a1b3]">
-                {game.category}
-              </span>
-            </div>
-            <p className="hidden font-mono text-[11px] text-[#98a1b3] sm:block">
-              SESSION {mm}:{ss} · BEST {personalBest.toLocaleString()}
-            </p>
+          <span className="hidden text-sm font-bold tracking-tight text-[#f5f7fa] sm:block">
+            KLYQO
+          </span>
+        </Link>
+
+        {/* Centre — game title + category + session */}
+        <div className="flex flex-1 flex-col items-center justify-center text-center">
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-[#f5f7fa] sm:text-base">{game.title}</h2>
+            <span className="rounded-md border border-[#252936] bg-[#191c24] px-1.5 py-0.5 font-mono text-[10px] text-[#98a1b3]">
+              {game.category}
+            </span>
           </div>
+          <p className="hidden font-mono text-[11px] text-[#98a1b3] sm:block">
+            SESSION {mm}:{ss} · BEST {personalBest.toLocaleString()}
+          </p>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
