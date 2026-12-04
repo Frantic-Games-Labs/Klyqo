@@ -383,6 +383,22 @@ async function ensurePgSeeded(): Promise<void> {
         .onConflictDoNothing();
     }
 
+    const v5Done = await db
+      .select()
+      .from(appMigrations)
+      .where(eq(appMigrations.name, "klyqo_v5_clean_broken_param_slugs"))
+      .limit(1);
+
+    if (v5Done.length === 0) {
+      await db
+        .delete(games)
+        .where(ilike(games.slug, "param-m-m-value-toupper-%"));
+      await db
+        .insert(appMigrations)
+        .values({ name: "klyqo_v5_clean_broken_param_slugs" })
+        .onConflictDoNothing();
+    }
+
     const saEmail = getSuperadminEmail();
     const existingSa = await db
       .select({ id: adminUsers.id })
